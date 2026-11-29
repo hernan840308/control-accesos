@@ -51,7 +51,7 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 | Archivo | Dónde | Para qué |
 |---|---|---|
 | `index.php` | Carpeta del sitio | Todo el portal (servidor y pantallas) |
-| `plantilla_turnos.xlsx` | Junto a `index.php` | Plantilla de carga de turnos (opcional; si falta se entrega un CSV vacío) |
+| `plantilla_turnos.xlsx` | Junto a `index.php` | Plantilla de carga de turnos (incluida en el repositorio; si falta se entrega un CSV vacío) |
 | `ruta_datos.php` | Junto a `index.php` (lo crea el sistema) | Guarda solo la **ruta** de la carpeta privada de datos |
 | `instalacion.php` | Junto a `index.php` (temporal) | Código de instalación de un solo uso; se borra al terminar |
 | `config.json`, `secret.key`, `logo.png`, `.htaccess` | **Carpeta privada de datos** | Configuración, clave de cifrado, logotipo |
