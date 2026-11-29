@@ -1,0 +1,22 @@
+# Datos privados y de ejecución: NUNCA deben subirse al repositorio
+config.json
+secret.key
+logo.png
+ruta_datos.php
+instalacion.php
+
+# Configuración local y secretos
+.env
+.env.*
+*.local
+
+# Registros y temporales
+*.log
+*.tmp
+*.m4s
+
+# Sistema operativo / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
