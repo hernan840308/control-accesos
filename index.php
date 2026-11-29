@@ -25,7 +25,7 @@ function dd($reset=false){static $d=false;if($reset)$d=false;if($d!==false)retur
  $e=getenv('CONTROL_DATA_DIR');if($e&&is_dir($e))return $d=rtrim($e,'/\\');
  $f=__DIR__.'/ruta_datos.php';if(is_file($f)){$r=@include $f;if(is_string($r)&&is_dir($r))return $d=$r;}
  if(is_file(__DIR__.'/config.json')){ // instalación anterior: sigue funcionando; en Configuración puedes moverla
-  if(!is_file(__DIR__.'/.htaccess'))@file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n"); // mitigación en Apache; en nginx hay que bloquearlo en el servidor
+  if(!is_file(__DIR__.'/.htaccess'))@file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key|lock|tmp)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n"); // mitigación en Apache; en nginx hay que bloquearlo en el servidor
   return $d=__DIR__;}
  return $d=null;}
 function ruta_en_web($rp){$rp=realpath($rp)?:$rp;foreach(array_filter([realpath($_SERVER['DOCUMENT_ROOT']??'')?:null,realpath(__DIR__)?:null]) as $w)if($rp===$w||strpos($rp.DIRECTORY_SEPARATOR,$w.DIRECTORY_SEPARATOR)===0)return true;return false;}
@@ -510,7 +510,7 @@ if(empty(cfg()['usuarios'])&&($_GET['api']??'')=='setup'){ // primera ejecución
  if($u===''||strlen($i['apass']??'')<10)out(['error'=>'Indica usuario y una contraseña de 10+ caracteres'],400);
  $c=cfg()?:['aj'=>[]];$c['usuarios']=[['usuario'=>$u,'hash'=>password_hash($i['apass'],PASSWORD_DEFAULT),'rol'=>'admin']];
  if(csave($c)===false)out(['error'=>'No se puede escribir config.json: da permisos de escritura a la carpeta del sitio'],500);
- if(dd()===__DIR__&&!is_file(__DIR__.'/.htaccess'))file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n");@unlink(__DIR__.'/instalacion.php');out(['ok'=>1]);}
+ if(dd()===__DIR__&&!is_file(__DIR__.'/.htaccess'))file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key|lock|tmp)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n");@unlink(__DIR__.'/instalacion.php');out(['ok'=>1]);}
 
 // ---- API autenticada ----
 if($a=$_GET['api']??null){

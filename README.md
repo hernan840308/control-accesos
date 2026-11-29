@@ -212,7 +212,7 @@ También puedes subir el **logotipo** (PNG de menos de 1 MB).
 Además se puede limitar **a qué cámaras** y **a qué sedes** accede cada usuario (por defecto, a todas):
 
 - **Cámaras permitidas:** solo ve esas cámaras en directo, en grabaciones y en descargas.
-- **Sedes permitidas:** limita Tiempo real, Reportes, Turnos y Personal a esas sedes. En Personal solo aparecen las personas vinculadas a esas sedes (las de **acceso global** aparecen en solo lectura) y los lectores de esas sedes. Un usuario con sedes limitadas no puede asignar personas a otras sedes, ni modificar o eliminar personas de otras sedes o con acceso global; el administrador sigue viendo y gestionando todo.
+- **Sedes permitidas:** limita Tiempo real, Reportes, Turnos y Personal a esas sedes. En Personal solo aparecen las personas vinculadas a esas sedes (las de **acceso global** aparecen en solo lectura) y los lectores de esas sedes. Un usuario con sedes limitadas no puede asignar personas a otras sedes; solo puede eliminar personas cuyas sedes estén todas entre las suyas, y no puede modificar ni eliminar a las que tienen acceso global (solo el administrador). El administrador sigue viendo y gestionando todo.
 - Configuración, lectores, DVR, usuarios, auditoría, test de velocidad, la sincronización global con todos los lectores y el reintento de toda la cola son **siempre solo para administradores**. Un usuario sin secciones asignadas ve un aviso para pedir permisos.
 - Si un usuario con «Turnos (asignar…)» pero sin «Personal» importa la plantilla, no puede crear personas nuevas ni darles acceso a sedes.
 
