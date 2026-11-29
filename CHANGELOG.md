@@ -24,6 +24,7 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ### Seguridad
 - **«Personal» respeta las sedes permitidas:** lista solo las personas vinculadas a esas sedes (las de acceso global aparecen en solo lectura) y los lectores de esas sedes; no permite asignar personas a otras sedes ni capturar huellas, rostros o tarjetas desde lectores de otras, y no permite eliminar ni modificar personas de otras sedes o con acceso global (esas solo las gestiona un administrador). Al importar desde un lector, las personas nuevas quedan con acceso solo a la sede de ese lector.
+- **«Sincronizar con lectores» y «Reintentar todo» pasan a ser solo para administradores**; el resto de Personal sigue disponible según los permisos del usuario.
 - `session.use_strict_mode` activado: se rechazan identificadores de sesión que el servidor no haya emitido.
 - Si una instalación antigua conserva `config.json` en la carpeta pública, se crea un `.htaccess` de protección y el administrador ve un **aviso permanente** en todas las pantallas. En nginx hay que bloquear la carpeta en la configuración del servidor.
 
