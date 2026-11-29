@@ -1,6 +1,6 @@
 # Portal de Control de Accesos, Asistencia y Videovigilancia
 
-**Soporte Tecnológico Hhernandez** · Versión actual: **2.8** (ver [CHANGELOG.md](CHANGELOG.md))
+**Soporte Tecnológico Hhernandez** · Versión actual: **2.9** (ver [CHANGELOG.md](CHANGELOG.md))
 
 Portal web de un solo archivo (`index.php`) para administrar lectores biométricos Hikvision (probado con el modelo DS-K1T321MFWX), un DVR Hilook/Hikvision, el personal, los turnos, los reportes de asistencia y las cámaras en vivo y grabadas.
 
@@ -212,7 +212,7 @@ También puedes subir el **logotipo** (PNG de menos de 1 MB).
 Además se puede limitar **a qué cámaras** y **a qué sedes** accede cada usuario (por defecto, a todas):
 
 - **Cámaras permitidas:** solo ve esas cámaras en directo, en grabaciones y en descargas.
-- **Sedes permitidas:** limita Tiempo real, Reportes y Turnos a esas sedes (marcaciones, personas y turnos de otras sedes no aparecen). No limita la sección Personal, que trabaja con todo el personal.
+- **Sedes permitidas:** limita Tiempo real, Reportes, Turnos y Personal a esas sedes. En Personal solo aparecen las personas vinculadas a esas sedes (las de **acceso global** aparecen en solo lectura) y los lectores de esas sedes. Un usuario con sedes limitadas no puede asignar personas a otras sedes, ni modificar o eliminar personas de otras sedes o con acceso global; el administrador sigue viendo y gestionando todo.
 - Configuración, lectores, DVR, usuarios, auditoría y test de velocidad son **siempre solo para administradores**. Un usuario sin secciones asignadas ve un aviso para pedir permisos.
 - Si un usuario con «Turnos (asignar…)» pero sin «Personal» importa la plantilla, no puede crear personas nuevas ni darles acceso a sedes.
 
@@ -335,8 +335,9 @@ La aplicación no guarda datos ni video sin conexión: sin red solo muestra un a
 
 ### 8.1 Qué hace el portal
 
-- Consultas SQL preparadas, CSRF en todas las acciones que cambian datos (solo POST), cookie `HttpOnly`, `SameSite=Strict` y `Secure` tras proxy.
+- Consultas SQL preparadas, CSRF en todas las acciones que cambian datos (solo POST), cookie `HttpOnly`, `SameSite=Strict` y `Secure` tras proxy, y `session.use_strict_mode`.
 - Contraseñas con `password_hash`; claves de lectores, DVR y códigos numéricos cifradas con AES-256-GCM.
+- `config.json` se guarda de forma atómica y con bloqueo, para que dos cambios simultáneos no se pisen.
 - Bloqueo tras 10 intentos fallidos por IP o 8 por usuario en 15 minutos.
 - Cierre de sesión a las 4 horas sin actividad (se mantiene viva mientras ves cámaras).
 - Cabeceras: CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `nosniff`, HSTS.

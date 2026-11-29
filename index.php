@@ -7,13 +7,14 @@ date_default_timezone_set('America/Bogota');
 // HTTPS real: directo o detrás de un proxy/túnel (Cloudflare envía X-Forwarded-Proto y CF-Visitor)
 $https=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')||strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https'||stripos($_SERVER['HTTP_CF_VISITOR']??'','"https"')!==false;
 @ini_set('session.gc_maxlifetime','14400');
+@ini_set('session.use_strict_mode','1'); // rechaza identificadores de sesión que el servidor no haya emitido
 session_set_cookie_params(['lifetime'=>0,'httponly'=>true,'samesite'=>'Strict','secure'=>$https]);
 session_start();
 if($https)header('Strict-Transport-Security: max-age=31536000');
 header('X-Frame-Options: DENY');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');
 header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
-const VERSION='2.8'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
+const VERSION='2.9'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
 const PERMISOS=['live'=>'Tiempo real (marcaciones)','rep'=>'Reportes de asistencia','cal'=>'Calendario','cam'=>'Cámaras en vivo','rec'=>'Grabaciones (reproducir)','rec_dl'=>'Grabaciones (descargar)','turnos'=>'Turnos (ver)','turnos_edit'=>'Turnos (asignar, quitar e importar)','personal'=>'Personal (personas, tarjetas, huellas y rostros)'];
 const PERM_DEF=['live','rep','cal','cam','rec','rec_dl','turnos']; // permisos de los usuarios «consulta» anteriores a la 2.7
 const IDLE=14400; // cierre de sesión por inactividad (segundos)
@@ -23,7 +24,9 @@ const IDLE=14400; // cierre de sesión por inactividad (segundos)
 function dd($reset=false){static $d=false;if($reset)$d=false;if($d!==false)return $d;
  $e=getenv('CONTROL_DATA_DIR');if($e&&is_dir($e))return $d=rtrim($e,'/\\');
  $f=__DIR__.'/ruta_datos.php';if(is_file($f)){$r=@include $f;if(is_string($r)&&is_dir($r))return $d=$r;}
- if(is_file(__DIR__.'/config.json'))return $d=__DIR__; // instalación anterior: sigue funcionando; en Configuración puedes moverla
+ if(is_file(__DIR__.'/config.json')){ // instalación anterior: sigue funcionando; en Configuración puedes moverla
+  if(!is_file(__DIR__.'/.htaccess'))@file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n"); // mitigación en Apache; en nginx hay que bloquearlo en el servidor
+  return $d=__DIR__;}
  return $d=null;}
 function ruta_en_web($rp){$rp=realpath($rp)?:$rp;foreach(array_filter([realpath($_SERVER['DOCUMENT_ROOT']??'')?:null,realpath(__DIR__)?:null]) as $w)if($rp===$w||strpos($rp.DIRECTORY_SEPARATOR,$w.DIRECTORY_SEPARATOR)===0)return true;return false;}
 function ruta_validar($r,$forzar=false){ // -> ['dir'=>ruta real|null,'err'=>mensaje|null,'web'=>bool]
@@ -42,12 +45,18 @@ function ruta_guardar($dir){$f=__DIR__.'/ruta_datos.php';
  if(@file_put_contents($f,"<?php\n// Carpeta privada de datos (solo la ruta; no contiene secretos). Generado automáticamente.\nreturn ".var_export($dir,true).";\n",LOCK_EX)===false)return false;
  @chmod($f,0600);if(function_exists('opcache_invalidate'))@opcache_invalidate($f,true);return true;}
 function cfg(){$d=dd();if(!$d||!is_file("$d/config.json"))return null;for($i=0;$i<5;$i++){$j=json_decode((string)file_get_contents("$d/config.json"),true);if(is_array($j))return $j;usleep(50000);}return null;}
-function csave($c){$d=dd();if(!$d)return false;$r=@file_put_contents("$d/config.json",json_encode($c,JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod("$d/config.json",0600);return $r;}
+function csave($c){$d=dd();if(!$d)return false;$j=json_encode($c,JSON_UNESCAPED_UNICODE);if($j===false)return false;$f="$d/config.json";$t="$d/.config-".bin2hex(random_bytes(4)).".tmp";
+ if(@file_put_contents($t,$j,LOCK_EX)===false)return false;@chmod($t,0600);
+ if(@rename($t,$f))return true;@unlink($t);$r=@file_put_contents($f,$j,LOCK_EX);@chmod($f,0600);return $r!==false;}
+function cfg_mut(callable $fn){ // leer-modificar-guardar config.json con bloqueo (evita que dos cambios simultáneos se pisen)
+ $d=dd();if(!$d)return false;$lk=@fopen("$d/config.lock",'c');if($lk)@flock($lk,LOCK_EX);
+ try{$c=cfg();if(!is_array($c))return false;$n=$fn($c);if(!is_array($n))return false;return csave($n)?$n:false;}
+ finally{if($lk){@flock($lk,LOCK_UN);@fclose($lk);}}}
 function conn($c){return new PDO("mysql:host=$c[host];dbname=$c[name];charset=utf8mb4",$c['user'],$c['pass'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);}
 function db(){static $p;if(!$p){$c=cfg()['db']??null;if(!$c)throw new Exception('Base de datos no configurada: hazlo en Configuración.');$p=conn($c);}return $p;}
 function q($s,$a=[]){$t=db()->prepare($s);$t->execute($a);return $t;}
 function aj($k,$d=''){return cfg()['aj'][$k]??$d;}
-function setaj($k,$v){$c=cfg();if(!$c)return;$c['aj'][$k]=$v;csave($c);}
+function setaj($k,$v){return cfg_mut(function($c)use($k,$v){$c['aj'][$k]=$v;return $c;})!==false;}
 function key_(){$d=dd();if(!$d)throw new Exception('Carpeta de datos no configurada');$f="$d/secret.key";if(!is_file($f)){if(@file_put_contents($f,random_bytes(32))===false)throw new Exception('No se puede crear secret.key: da permisos de escritura a la carpeta de datos');@chmod($f,0600);}return file_get_contents($f);}
 function enc($s){$iv=random_bytes(12);$c=openssl_encrypt($s,'aes-256-gcm',key_(),OPENSSL_RAW_DATA,$iv,$t);return base64_encode($iv.$t.$c);}
 function dec($s){$b=base64_decode($s);return openssl_decrypt(substr($b,28),'aes-256-gcm',key_(),OPENSSL_RAW_DATA,substr($b,0,12),substr($b,12,16));}
@@ -67,6 +76,10 @@ function sede_ok($id){$s=$GLOBALS['PERM']['sed']??null;return $s===null||in_arra
 function sede_ids(){$s=$GLOBALS['PERM']['sed']??null;return $s===null?null:($s?implode(',',array_map('intval',$s)):'0');}
 function sede_w($col,$pre=' WHERE '){$l=sede_ids();return $l===null?'':"$pre$col IN ($l)";} // filtro SQL por sedes permitidas
 function pers_w($pre=' WHERE '){$l=sede_ids();return $l===null?'':"$pre(EXISTS(SELECT 1 FROM persona_sede x WHERE x.persona_id=personas.id AND x.sede_id IN ($l)) OR EXISTS(SELECT 1 FROM turnos t0 WHERE t0.persona_id=personas.id AND t0.sede_id IN ($l)))";} // personas visibles según las sedes permitidas
+function pers_gestion_w($pre=' WHERE ',$al='personas'){ // personas que puede gestionar un usuario con sedes limitadas (incluye las de acceso global)
+ $l=sede_ids();return $l===null?'':"$pre($al.todas=1 OR EXISTS(SELECT 1 FROM persona_sede x WHERE x.persona_id=$al.id AND x.sede_id IN ($l)) OR EXISTS(SELECT 1 FROM turnos t0 WHERE t0.persona_id=$al.id AND t0.sede_id IN ($l)))";}
+function pers_ok($pid){$l=sede_ids();if($l===null)return true;return (bool)q("SELECT 1 FROM personas".pers_gestion_w(' WHERE ','personas')." AND personas.todas=0 AND id=?",[(int)$pid])->fetchColumn();} // las personas con acceso global solo las modifica un administrador
+function pers_id_codigo($cod){$l=sede_ids();return q("SELECT id FROM personas WHERE codigo=?".pers_gestion_w(' AND ','personas').($l===null?'':' AND personas.todas=0'),[(string)$cod])->fetchColumn();}
 function ip_cliente(){$ip=$_SERVER['HTTP_CF_CONNECTING_IP']??($_SERVER['REMOTE_ADDR']??'');return filter_var($ip,FILTER_VALIDATE_IP)?$ip:'?';}
 function audit($acc,$det='',$usr=null){ // registro de auditoría (quién hizo qué, desde qué IP)
  try{if(empty(cfg()['db']))return;if(random_int(1,200)==1)q("DELETE FROM auditoria WHERE ts<DATE_SUB(NOW(),INTERVAL 365 DAY)");
@@ -191,7 +204,7 @@ function snap($d,$n){$h=curl_init(url_base($d)."/ISAPI/Streaming/channels/{$n}01
  curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>8,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>$d['usuario'].':'.dec($d['clave'])]+tls_o($d));
  $b=curl_exec($h);$c=curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);return [$c,(string)$b];}
 function req($host,$port,$u,$p,$m,$path,$body=null,$ct='application/json',$to=15,$d=null){$h=curl_init($d?url_base($d).$path:"http://$host:$port$path");
- $o=[CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>$to,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>CURLAUTH_DIGEST,CURLOPT_USERPWD=>"$u:$p",CURLOPT_CUSTOMREQUEST=>$m]+($d?tls_o($d):[]);
+ $o=[CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>$to,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>"$u:$p",CURLOPT_CUSTOMREQUEST=>$m]+($d?tls_o($d):[]);
  if($body!==null){$o[CURLOPT_POSTFIELDS]=$body;$o[CURLOPT_HTTPHEADER]=["Content-Type: $ct"];}curl_setopt_array($h,$o);$b=(string)curl_exec($h);$c=curl_getinfo($h,CURLINFO_HTTP_CODE);$en=curl_errno($h);curl_close($h);
  if($en==90)throw new Aviso('El certificado HTTPS del equipo cambió (¿lo reemplazaron, o es otro equipo?). Revísalo y vuelve a pulsar «Confiar en el certificado».');
  return [$c,$b];}
@@ -254,7 +267,7 @@ function sync($desde=null,$solo=0){$n=0;$err=[];
   $ini=date('c',$desde?strtotime($desde):($t?strtotime($t)-60:strtotime('-30 days')));$pos=0;$bad=0;
   try{$tlo=tls_o($d);}catch(Throwable $e){$err[]="$d[nombre]: ".$e->getMessage();q("UPDATE dispositivos SET ultimo_error=? WHERE id=?",[substr($e->getMessage(),0,190),$d['id']]);continue;}
   do{$ch=curl_init(url_base($d)."/ISAPI/AccessControl/AcsEvent?format=json");
-   curl_setopt_array($ch,[CURLOPT_POST=>1,CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>15,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>CURLAUTH_DIGEST,CURLOPT_USERPWD=>$d['usuario'].':'.dec($d['clave']),CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
+   curl_setopt_array($ch,[CURLOPT_POST=>1,CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>15,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>$d['usuario'].':'.dec($d['clave']),CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
     CURLOPT_POSTFIELDS=>json_encode(['AcsEventCond'=>['searchID'=>'s','searchResultPosition'=>$pos,'maxResults'=>30,'major'=>5,'minor'=>0,'startTime'=>$ini,'endTime'=>date('c')]])]);curl_setopt_array($ch,$tlo);
    $r=json_decode(curl_exec($ch),true);$code=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
    if($code!=200){$bad=1;$err[]="$d[nombre]: ".($code?"HTTP $code":'sin conexión');q("UPDATE dispositivos SET ultimo_error=? WHERE id=?",[$code?"HTTP $code":'Sin conexión',$d['id']]);break;}
@@ -323,8 +336,9 @@ function speed_run(){$c=speed_cli();$nota='';
 
 // ---- Informe: ingreso/salida automático por alternancia ----
 function hm($s){return sprintf('%02d:%02d',intdiv($s,3600),intdiv($s%3600,60));}
+function fecha_ok($d){return is_string($d)&&preg_match('/^(\d{4})-(\d{2})-(\d{2})$/',$d,$m)&&checkdate((int)$m[2],(int)$m[3],(int)$m[1]);}
 function informe($d,$h,$sede){
- if(!preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$d)||!preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$h))throw new Aviso('Fechas inválidas');
+ if(!fecha_ok((string)$d)||!fecha_ok((string)$h))throw new Aviso('Fechas inválidas');
  if(strtotime($h)<strtotime($d))throw new Aviso('La fecha final es anterior a la inicial');
  if(strtotime($h)-strtotime($d)>366*86400)throw new Aviso('El rango máximo del reporte es de 366 días');
  if($sede&&!sede_ok($sede))throw new Aviso('No tienes acceso a esa sede');
@@ -447,7 +461,7 @@ function turnos_importar($rows,$acceso=true){
    $p=q("SELECT id,nombre,todas FROM personas WHERE codigo=?",[$cod])->fetch();$nueva=false;
    if(!$p){if(!puede('personal'))$err='la persona «'.$cod.'» no existe y no tienes permiso para crear personas';elseif($nom==='')$err='la persona «'.$cod.'» no existe y falta su nombre para crearla';
     else{q("INSERT INTO personas(codigo,nombre,tarjeta,todas) VALUES(?,?,'',?)",[$cod,$nom,$acceso?0:1]);$pid=(int)$db->lastInsertId();$p=['id'=>$pid,'nombre'=>$nom,'todas'=>$acceso?0:1];$nueva=true;$res['personas_nuevas']++;}}
-   elseif($nom!==''&&trim((string)$p['nombre'])==='')q("UPDATE personas SET nombre=? WHERE id=?",[$nom,$p['id']]);}
+   elseif($nom!==''&&trim((string)$p['nombre'])===''&&(($GLOBALS['PERM']['adm']??false)||(int)$p['todas']!==1))q("UPDATE personas SET nombre=? WHERE id=?",[$nom,$p['id']]);}
   if($err){$res['errores'][]="Fila $rn: $err (no se importó)";continue;}
   $pid=(int)$p['id'];
   if($acceso&&$p['todas']!=1){$n=q("INSERT IGNORE INTO persona_sede(persona_id,sede_id) VALUES(?,?)",[$pid,$sid])->rowCount();if($n){$res['accesos']+=$n;$afect[$pid]=1;}}
@@ -496,7 +510,7 @@ if(empty(cfg()['usuarios'])&&($_GET['api']??'')=='setup'){ // primera ejecución
  if($u===''||strlen($i['apass']??'')<10)out(['error'=>'Indica usuario y una contraseña de 10+ caracteres'],400);
  $c=cfg()?:['aj'=>[]];$c['usuarios']=[['usuario'=>$u,'hash'=>password_hash($i['apass'],PASSWORD_DEFAULT),'rol'=>'admin']];
  if(csave($c)===false)out(['error'=>'No se puede escribir config.json: da permisos de escritura a la carpeta del sitio'],500);
- if(dd()===__DIR__)file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key)$\">\nRequire all denied\n</FilesMatch>\n");@unlink(__DIR__.'/instalacion.php');out(['ok'=>1]);}
+ if(dd()===__DIR__&&!is_file(__DIR__.'/.htaccess'))file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n");@unlink(__DIR__.'/instalacion.php');out(['ok'=>1]);}
 
 // ---- API autenticada ----
 if($a=$_GET['api']??null){
@@ -508,7 +522,7 @@ if($a=$_GET['api']??null){
  if($a=='login'){$ik='i:'.ip_cliente();$uk='u:'.strtolower(trim((string)($in['usuario']??'')));$un=trim((string)($in['usuario']??''));
   foreach([[$ik,10],[$uk,8]] as [$k,$mx]){$g=lim_get($k);if(count($g)>=$mx){audit('login_bloqueado','',$un);out(['error'=>'Demasiados intentos fallidos. Intenta de nuevo en '.max(1,(int)ceil((min($g)+900-time())/60)).' min.'],429);}}
   $u=null;foreach(cfg()['usuarios'] as $x)if(strcasecmp($x['usuario'],$un)==0)$u=$x;
-  if(!$u||!password_verify($in['clave']??'',$u['hash'])){lim_add($ik);lim_add($uk);usleep(700000);audit('login_fallido','',$un);out(['error'=>'Credenciales inválidas'],401);}
+  if(!$u||!password_verify($in['clave']??'',$u['hash'])){lim_add($ik);lim_add($uk);audit('login_fallido','',$un);out(['error'=>'Credenciales inválidas'],401);}
   lim_clr($uk);session_regenerate_id(true);$_SESSION['u']=$u['usuario'];$_SESSION['rol']=$u['rol'];$_SESSION['csrf']=bin2hex(random_bytes(16));$_SESSION['t']=time();$_SESSION['sv']=(int)($u['sv']??0);if(!empty($u['cambiar']))$_SESSION['cambiar']=1;else unset($_SESSION['cambiar']);audit('login','',$u['usuario']);out(['ok'=>1]);}
  if($a=='logout'){audit('logout');session_destroy();out(['ok'=>1]);}
  if(empty($_SESSION['u']))out(['error'=>'auth'],401);
@@ -550,50 +564,89 @@ if($a=$_GET['api']??null){
    $o['dvrs']=q("SELECT id,nombre,host,puerto,puerto_rtsp,modo,usuario,canales,https,(cert_pin IS NOT NULL AND cert_pin<>'') cert_ok FROM dvrs ORDER BY id")->fetchAll();$o['camaras']=q("SELECT id,dvr_id,canal,nombre FROM camaras ORDER BY dvr_id,canal")->fetchAll();
    $o['personas']=q("SELECT p.codigo,p.nombre,p.todas,(SELECT GROUP_CONCAT(sede_id) FROM persona_sede WHERE persona_id=p.id) sedes FROM personas p ORDER BY nombre")->fetchAll();}catch(Throwable $e){$o['dberr']=$e->getMessage();}}
   out($o);
- case 'db':$n=['host'=>trim($in['host']),'name'=>trim($in['name']),'user'=>trim($in['user']),'pass'=>$in['pass']!==''?$in['pass']:(cfg()['db']['pass']??'')];conn($n);$c=cfg();$c['db']=$n;csave($c);tablas();setaj('schema','9');out(['ok'=>1]);
- case 'ajustes':foreach(['empresa','nit','direccion','telefono','jornada_horas','minimo_seg','turno_inicio','turno_fin','margen_min','rtsp_offset_h','rtsp_flujo','rtsp_fps','av_video','nfc_orden','http_auth'] as $k)if(isset($in[$k]))setaj($k,$in[$k]);out(['ok'=>1]);
+ case 'db':$pw=(string)($in['pass']??'');$n=['host'=>trim((string)($in['host']??'')),'name'=>trim((string)($in['name']??'')),'user'=>trim((string)($in['user']??'')),'pass'=>$pw!==''?$pw:(cfg()['db']['pass']??'')];conn($n);
+  $res=cfg_mut(function($c)use($n){$c['db']=$n;return $c;});if($res===false)out(['error'=>'No se pudo guardar la configuración de la base de datos'],500);
+  tablas();setaj('schema','9');out(['ok'=>1]);
+ case 'ajustes':$res=cfg_mut(function($c)use($in){foreach(['empresa','nit','direccion','telefono','jornada_horas','minimo_seg','turno_inicio','turno_fin','margen_min','rtsp_offset_h','rtsp_flujo','rtsp_fps','av_video','nfc_orden','http_auth'] as $k)if(isset($in[$k]))$c['aj'][$k]=$in[$k];return $c;});
+  if($res===false)out(['error'=>'No se pudo guardar la configuración'],500);out(['ok'=>1]);
  case 'sede_save':$nm=trim($in['nombre']);if($nm==='')out(['error'=>'Nombre requerido'],400);
   if(!empty($in['id']))q("UPDATE sedes SET nombre=? WHERE id=?",[$nm,$in['id']]);else q("INSERT INTO sedes(nombre) VALUES(?)",[$nm]);out(['ok'=>1]);
  case 'sede_del':$id=(int)$in['id'];foreach(q("SELECT id FROM dispositivos WHERE sede_id=?",[$id])->fetchAll(PDO::FETCH_COLUMN) as $dv)q("DELETE FROM marcaciones WHERE dispositivo_id=?",[$dv]);
   q("DELETE FROM dispositivos WHERE sede_id=?",[$id]);q("DELETE FROM persona_sede WHERE sede_id=?",[$id]);q("DELETE FROM sedes WHERE id=?",[$id]);out(['ok'=>1]);
  case 'diag':$ld=function_exists('sys_getloadavg')?sys_getloadavg():[0,0,0];$ps=trim((string)@shell_exec('ps -C ffmpeg -o pcpu= 2>/dev/null'));$cp=$ps===''?[]:array_map('floatval',preg_split('/\s+/',$ps));
   out(['carga'=>array_map(fn($z)=>round($z,2),$ld),'ffmpeg'=>count($cp),'cpu_ffmpeg'=>round(array_sum($cp),1),'nucleos'=>max(1,(int)@shell_exec('nproc 2>/dev/null'))]);
- case 'personal':out(['nfc_orden'=>aj('nfc_orden','le'),'personas'=>q("SELECT p.id,p.codigo,p.nombre,p.tarjeta,(SELECT GROUP_CONCAT(CONCAT(t.tecnologia,':',t.numero) ORDER BY t.id SEPARATOR ',') FROM tarjetas t WHERE t.persona_id=p.id) tarjetas,p.todas,p.activo,(p.foto IS NOT NULL AND p.foto<>'') rostro,(p.pin IS NOT NULL AND p.pin<>'') pin,(SELECT COUNT(*) FROM huellas h WHERE h.persona_id=p.id) huellas,(SELECT GROUP_CONCAT(sede_id) FROM persona_sede WHERE persona_id=p.id) sedes,(SELECT COUNT(*) FROM cola c WHERE c.persona_id=p.id) pend FROM personas p ORDER BY p.nombre")->fetchAll(),
-  'sedes'=>q("SELECT id,nombre FROM sedes ORDER BY id")->fetchAll(),'lectores'=>array_map(fn($z)=>$adm?$z:array_diff_key($z,['ip'=>1]),q("SELECT id,sede_id,nombre,ip FROM dispositivos WHERE ip<>'' ORDER BY id")->fetchAll()),
-  'cola'=>array_map(fn($z)=>$adm?$z:array_merge($z,['error'=>preg_replace('/\b\d{1,3}(?:\.\d{1,3}){3}\b/','***',(string)$z['error'])]),q("SELECT c.id,c.codigo,c.accion,c.intentos,c.error,d.nombre lector FROM cola c JOIN dispositivos d ON d.id=c.dispositivo_id ORDER BY c.id LIMIT 100")->fetchAll())]);
- case 'persona_guardar':$cod=trim($in['codigo']);$nm=trim($in['nombre']);if($cod===''||$nm==='')out(['error'=>'Código y nombre son obligatorios'],400);
-  $id=q("SELECT id FROM personas WHERE codigo=?",[$cod])->fetchColumn();
-  if($id)q("UPDATE personas SET nombre=?,tarjeta=?,todas=? WHERE id=?",[$nm,trim($in['tarjeta']??''),(int)!empty($in['todas']),$id]);
-  else{q("INSERT INTO personas(codigo,nombre,tarjeta,todas) VALUES(?,?,?,?)",[$cod,$nm,trim($in['tarjeta']??''),(int)!empty($in['todas'])]);$id=(int)db()->lastInsertId();}
-  if(!empty($in['foto']))q("UPDATE personas SET foto=? WHERE id=?",[$in['foto'],$id]);
-  q("DELETE FROM persona_sede WHERE persona_id=?",[$id]);foreach($in['sedes']??[] as $sx)q("INSERT INTO persona_sede VALUES(?,?)",[$id,(int)$sx]);
-  $pin=trim((string)($in['pin']??''));
-  if($pin!==''){if(!preg_match('/^\d{4,8}$/',$pin))out(['error'=>'El código numérico debe tener de 4 a 8 dígitos'],400);q("UPDATE personas SET pin=? WHERE id=?",[enc($pin),$id]);}
-  elseif(!empty($in['pin_quitar']))q("UPDATE personas SET pin='' WHERE id=?",[$id]);
-  $rm=tarjetas_guardar((int)$id,$in['tarjetas']??(!empty($in['tarjeta'])?[['numero'=>$in['tarjeta'],'tecnologia'=>'mifare']]:[]));
-  foreach($rm as $nq)foreach(q("SELECT id FROM dispositivos WHERE ip<>''")->fetchAll(PDO::FETCH_COLUMN) as $dv)q("INSERT INTO cola(dispositivo_id,persona_id,codigo,accion) VALUES(?,0,?,'delcard') ON DUPLICATE KEY UPDATE intentos=0,error=NULL",[$dv,(string)$nq]); // quita del lector las tarjetas eliminadas
-  encolar((int)$id);out(['ok'=>1,'cola'=>procesar_cola()]);
- case 'persona_borrar':$p=q("SELECT * FROM personas WHERE id=?",[(int)$in['id']])->fetch();
-  if($p){foreach(q("SELECT id FROM dispositivos WHERE ip<>''")->fetchAll(PDO::FETCH_COLUMN) as $dv){q("DELETE FROM cola WHERE dispositivo_id=? AND codigo=?",[$dv,$p['codigo']]);q("INSERT INTO cola(dispositivo_id,persona_id,codigo,accion) VALUES(?,?,?,'del')",[$dv,$p['id'],$p['codigo']]);}
-   foreach(['huellas','persona_sede','turnos'] as $tb)q("DELETE FROM $tb WHERE persona_id=?",[$p['id']]);q("DELETE FROM personas WHERE id=?",[$p['id']]);}
+ case 'personal':out(['nfc_orden'=>aj('nfc_orden','le'),'personas'=>q("SELECT p.id,p.codigo,p.nombre,p.tarjeta,(SELECT GROUP_CONCAT(CONCAT(t.tecnologia,':',t.numero) ORDER BY t.id SEPARATOR ',') FROM tarjetas t WHERE t.persona_id=p.id) tarjetas,p.todas,p.activo,(p.foto IS NOT NULL AND p.foto<>'') rostro,(p.pin IS NOT NULL AND p.pin<>'') pin,(SELECT COUNT(*) FROM huellas h WHERE h.persona_id=p.id) huellas,(SELECT GROUP_CONCAT(sede_id) FROM persona_sede WHERE persona_id=p.id) sedes,(SELECT COUNT(*) FROM cola c WHERE c.persona_id=p.id) pend FROM personas p".pers_gestion_w(' WHERE ','p')." ORDER BY p.nombre")->fetchAll(),
+  'sedes'=>q("SELECT id,nombre FROM sedes".sede_w('id')." ORDER BY id")->fetchAll(),'lectores'=>array_map(fn($z)=>$adm?$z:array_diff_key($z,['ip'=>1]),q("SELECT id,sede_id,nombre,ip FROM dispositivos WHERE ip<>''".sede_w('sede_id',' AND ')." ORDER BY id")->fetchAll()),
+  'cola'=>array_map(fn($z)=>$adm?$z:array_merge($z,['error'=>preg_replace('/\b\d{1,3}(?:\.\d{1,3}){3}\b/','***',(string)$z['error'])]),q("SELECT c.id,c.codigo,c.accion,c.intentos,c.error,d.nombre lector FROM cola c JOIN dispositivos d ON d.id=c.dispositivo_id".sede_w('d.sede_id')." ORDER BY c.id LIMIT 100")->fetchAll())]);
+ case 'persona_guardar':$cod=trim((string)($in['codigo']??''));$nm=trim((string)($in['nombre']??''));if($cod===''||$nm==='')out(['error'=>'Código y nombre son obligatorios'],400);
+  $sc=sede_ids();$permitidas=$sc===null?null:array_map('intval',explode(',',$sc));
+  $sedesIn=array_values(array_unique(array_filter(array_map('intval',(array)($in['sedes']??[])),fn($x)=>$x>0)));
+  if($permitidas!==null)foreach($sedesIn as $sx)if(!in_array($sx,$permitidas,true))out(['error'=>'No tienes acceso a esa sede'],403);
+  if($permitidas!==null&&!$sedesIn)out(['error'=>'Selecciona al menos una de tus sedes permitidas'],400);
+  $ex=q("SELECT id,todas FROM personas WHERE codigo=?",[$cod])->fetch();
+  if($ex&&!pers_ok((int)$ex['id']))out(['error'=>'No tienes acceso a esa persona'],403);
+  $pin=trim((string)($in['pin']??''));if($pin!==''&&!preg_match('/^\d{4,8}$/',$pin))out(['error'=>'El código numérico debe tener de 4 a 8 dígitos'],400);
+  $todas=$permitidas===null?(int)!empty($in['todas']):($ex?(int)$ex['todas']:0); // con sedes limitadas no se cambia el alcance global
+  $pdo=db();$pdo->beginTransaction();
+  try{
+   if($ex){$id=(int)$ex['id'];q("UPDATE personas SET nombre=?,tarjeta=?,todas=? WHERE id=?",[$nm,trim((string)($in['tarjeta']??'')),$todas,$id]);}
+   else{q("INSERT INTO personas(codigo,nombre,tarjeta,todas) VALUES(?,?,?,?)",[$cod,$nm,trim((string)($in['tarjeta']??'')),$todas]);$id=(int)$pdo->lastInsertId();}
+   if(!empty($in['foto']))q("UPDATE personas SET foto=? WHERE id=?",[$in['foto'],$id]);
+   if($permitidas===null)q("DELETE FROM persona_sede WHERE persona_id=?",[$id]);
+   else q("DELETE FROM persona_sede WHERE persona_id=? AND sede_id IN ($sc)",[$id]); // conserva las sedes fuera del alcance
+   foreach($sedesIn as $sx)q("INSERT IGNORE INTO persona_sede VALUES(?,?)",[$id,$sx]);
+   if($pin!=='')q("UPDATE personas SET pin=? WHERE id=?",[enc($pin),$id]);
+   elseif(!empty($in['pin_quitar']))q("UPDATE personas SET pin='' WHERE id=?",[$id]);
+   $rm=tarjetas_guardar($id,$in['tarjetas']??(!empty($in['tarjeta'])?[['numero'=>$in['tarjeta'],'tecnologia'=>'mifare']]:[]));
+   $qdv="SELECT id FROM dispositivos WHERE ip<>''".($sc===null?'':" AND sede_id IN ($sc)");
+   foreach($rm as $nq)foreach(q($qdv)->fetchAll(PDO::FETCH_COLUMN) as $dv)q("INSERT INTO cola(dispositivo_id,persona_id,codigo,accion) VALUES(?,0,?,'delcard') ON DUPLICATE KEY UPDATE intentos=0,error=NULL",[$dv,(string)$nq]); // quita del lector las tarjetas eliminadas
+   encolar($id);$pdo->commit();
+  }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+  out(['ok'=>1,'cola'=>procesar_cola()]);
+ case 'persona_borrar':$p=q("SELECT * FROM personas WHERE id=?",[(int)($in['id']??0)])->fetch();
+  if($p){$sc=sede_ids();
+   if($sc!==null){
+    if((int)$p['todas']===1)out(['error'=>'Solo un administrador puede eliminar a una persona con acceso a todas las sedes'],403);
+    if(q("SELECT 1 FROM persona_sede WHERE persona_id=? AND sede_id NOT IN ($sc) UNION SELECT 1 FROM turnos WHERE persona_id=? AND sede_id NOT IN ($sc) LIMIT 1",[$p['id'],$p['id']])->fetchColumn())out(['error'=>'Esta persona pertenece a otras sedes: pide a un administrador que la elimine'],403);
+   }
+   $pdo=db();$pdo->beginTransaction();
+   try{$qdv="SELECT id FROM dispositivos WHERE ip<>''".($sc===null?'':" AND sede_id IN ($sc)");
+    foreach(q($qdv)->fetchAll(PDO::FETCH_COLUMN) as $dv){q("DELETE FROM cola WHERE dispositivo_id=? AND codigo=?",[$dv,$p['codigo']]);q("INSERT INTO cola(dispositivo_id,persona_id,codigo,accion) VALUES(?,?,?,'del')",[$dv,$p['id'],$p['codigo']]);}
+    foreach(['tarjetas','huellas','persona_sede','turnos'] as $tb)q("DELETE FROM $tb WHERE persona_id=?",[$p['id']]);q("DELETE FROM personas WHERE id=?",[$p['id']]);
+    $pdo->commit();
+   }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+  }
   out(['ok'=>1,'cola'=>procesar_cola()]);
  case 'huella_capturar':$p=q("SELECT * FROM personas WHERE id=?",[(int)$in['persona']])->fetch();$l=q("SELECT * FROM dispositivos WHERE id=?",[(int)$in['lector']])->fetch();if(!$p||!$l)out(['error'=>'no existe'],404);
+  if(!sede_ok((int)$l['sede_id'])||!pers_ok((int)$p['id']))out(['error'=>'No tienes acceso a ese lector o persona'],403);
   [$c,$b]=rd($l,'POST','/ISAPI/AccessControl/CaptureFingerPrint','<CaptureFingerPrintCond><fingerNo>'.(int)$in['dedo'].'</fingerNo></CaptureFingerPrintCond>','application/xml',45);
   if($c!=200||!preg_match('/<fingerData>([^<]+)<\/fingerData>/',$b,$mm))out(['error'=>"No se capturó la huella (HTTP $c). Coloca el dedo en el lector cuando se indique."],502);
   q("REPLACE INTO huellas(persona_id,dedo,datos) VALUES(?,?,?)",[$p['id'],(int)$in['dedo'],$mm[1]]);encolar((int)$p['id']);out(['ok'=>1,'cola'=>procesar_cola()]);
- case 'lector_importar':$l=q("SELECT * FROM dispositivos WHERE id=?",[(int)$in['id']])->fetch();$n=0;$pos=0;
+ case 'lector_importar':$l=q("SELECT * FROM dispositivos WHERE id=?",[(int)$in['id']])->fetch();if(!$l)out(['error'=>'Lector no encontrado'],404);if(!sede_ok((int)$l['sede_id']))out(['error'=>'No tienes acceso a ese lector'],403);$n=0;$pos=0;
   do{[$c,$b]=rd($l,'POST','/ISAPI/AccessControl/UserInfo/Search?format=json',json_encode(['UserInfoSearchCond'=>['searchID'=>'i','searchResultPosition'=>$pos,'maxResults'=>30]]));if($c!=200)out(['error'=>"El lector respondió HTTP $c"],502);
-   $j=json_decode($b,true)['UserInfoSearch']??[];$ls=$j['UserInfo']??[];foreach($ls as $u)$n+=q("INSERT IGNORE INTO personas(codigo,nombre) VALUES(?,?)",[$u['employeeNo'],$u['name']??''])->rowCount();$pos+=count($ls);}while(count($ls)==30&&($j['responseStatusStrg']??'')=='MORE');
+   $j=json_decode($b,true)['UserInfoSearch']??[];$ls=$j['UserInfo']??[];foreach($ls as $u){$n+=q("INSERT IGNORE INTO personas(codigo,nombre,todas) VALUES(?,?,?)",[$u['employeeNo'],$u['name']??'',$adm?1:0])->rowCount();if(!$adm){$np=q("SELECT id FROM personas WHERE codigo=?",[$u['employeeNo']])->fetchColumn();if($np)q("INSERT IGNORE INTO persona_sede VALUES(?,?)",[(int)$np,(int)$l['sede_id']]);}}$pos+=count($ls);}while(count($ls)==30&&($j['responseStatusStrg']??'')=='MORE');
   $pos=0;do{[$c,$b]=rd($l,'POST','/ISAPI/AccessControl/CardInfo/Search?format=json',json_encode(['CardInfoSearchCond'=>['searchID'=>'c','searchResultPosition'=>$pos,'maxResults'=>30]]));if($c!=200)break;
-   $j=json_decode($b,true)['CardInfoSearch']??[];$ls=$j['CardInfo']??[];foreach($ls as $kk){q("UPDATE personas SET tarjeta=? WHERE codigo=? AND (tarjeta IS NULL OR tarjeta='')",[$kk['cardNo'],$kk['employeeNo']]);$p2=q("SELECT id FROM personas WHERE codigo=?",[$kk['employeeNo']])->fetchColumn();if($p2)q("INSERT IGNORE INTO tarjetas(persona_id,numero,tecnologia) VALUES(?,?,'mifare')",[$p2,(string)$kk['cardNo']]);}$pos+=count($ls);}while(count($ls)==30&&($j['responseStatusStrg']??'')=='MORE');
+   $j=json_decode($b,true)['CardInfoSearch']??[];$ls=$j['CardInfo']??[];foreach($ls as $kk){$p2=q("SELECT id FROM personas WHERE codigo=?",[$kk['employeeNo']])->fetchColumn();if(!$p2||(!$adm&&!pers_ok((int)$p2)))continue;q("UPDATE personas SET tarjeta=? WHERE codigo=? AND (tarjeta IS NULL OR tarjeta='')",[$kk['cardNo'],$kk['employeeNo']]);q("INSERT IGNORE INTO tarjetas(persona_id,numero,tecnologia) VALUES(?,?,'mifare')",[$p2,(string)$kk['cardNo']]);}$pos+=count($ls);}while(count($ls)==30&&($j['responseStatusStrg']??'')=='MORE');
   out(['ok'=>1,'nuevas'=>$n]);
  case 'lectores_sync':foreach(q("SELECT id FROM personas")->fetchAll(PDO::FETCH_COLUMN) as $pid)encolar((int)$pid);out(['cola'=>procesar_cola()]);
  case 'cola_reintentar':q("UPDATE cola SET intentos=0,error=NULL");out(['cola'=>procesar_cola()]);
- case 'turnos':$d1=$_GET['d']??date('Y-m-01');$h1=$_GET['h']??date('Y-m-t');
+ case 'turnos':$d1=(string)($_GET['d']??date('Y-m-01'));$h1=(string)($_GET['h']??date('Y-m-t'));
+  if(!fecha_ok($d1)||!fecha_ok($h1)||$h1<$d1)out(['error'=>'Fechas inválidas'],400);
   out(['sedes'=>q("SELECT id,nombre FROM sedes".sede_w('id')." ORDER BY id")->fetchAll(),'personas'=>q("SELECT id,codigo,nombre FROM personas WHERE activo=1".pers_w(' AND ')." ORDER BY nombre")->fetchAll(),
    'turnos'=>q("SELECT t.id,t.fecha,t.inicio,t.fin,p.nombre,p.codigo,s.nombre sede FROM turnos t JOIN personas p ON p.id=t.persona_id JOIN sedes s ON s.id=t.sede_id WHERE t.fecha BETWEEN ? AND ?".sede_w('t.sede_id',' AND ')." ORDER BY t.fecha,p.nombre",[$d1,$h1])->fetchAll()]);
- case 'turno_asignar':if(!sede_ok($in['sede']??0))out(['error'=>'No tienes acceso a esa sede'],403);$dias=array_map('intval',$in['dias']);$ini=strtotime($in['desde']);$fin=min(strtotime($in['hasta']),$ini+400*86400);
-  foreach($in['personas'] as $pid)if(q("SELECT id FROM personas WHERE id=?".pers_w(' AND '),[(int)$pid])->fetchColumn())for($t=$ini;$t<=$fin;$t=strtotime('+1 day',$t))if(in_array((int)date('w',$t),$dias))q("REPLACE INTO turnos(persona_id,fecha,sede_id,inicio,fin) VALUES(?,?,?,?,?)",[(int)$pid,date('Y-m-d',$t),(int)$in['sede'],$in['inicio'],$in['fin']]);out(['ok'=>1]);
+ case 'turno_asignar':$sede=(int)($in['sede']??0);if(!sede_ok($sede))out(['error'=>'No tienes acceso a esa sede'],403);
+  $dias=array_values(array_unique(array_filter(array_map('intval',is_array($in['dias']??null)?$in['dias']:[]),fn($d)=>$d>=0&&$d<=6)));
+  $pers=array_values(array_unique(array_filter(array_map('intval',is_array($in['personas']??null)?$in['personas']:[]),fn($p)=>$p>0)));
+  $ini=strtotime((string)($in['desde']??''));$fin=strtotime((string)($in['hasta']??''));
+  $hi=(string)($in['inicio']??'');$hf=(string)($in['fin']??'');
+  if(!$dias||!$pers||$ini===false||$fin===false||$fin<$ini||!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$hi)||!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$hf))out(['error'=>'Datos del turno inválidos'],400);
+  if($fin-$ini>400*86400)$fin=$ini+400*86400;
+  $pdo=db();$pdo->beginTransaction();
+  try{foreach($pers as $pid)if(q("SELECT id FROM personas WHERE id=?".pers_w(' AND '),[$pid])->fetchColumn())
+    for($t=$ini;$t<=$fin;$t=strtotime('+1 day',$t))if(in_array((int)date('w',$t),$dias,true))
+      q("REPLACE INTO turnos(persona_id,fecha,sede_id,inicio,fin) VALUES(?,?,?,?,?)",[$pid,date('Y-m-d',$t),$sede,$hi,$hf]);
+   $pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+  out(['ok'=>1]);
  case 'turno_borrar':$ts=q("SELECT sede_id FROM turnos WHERE id=?",[(int)$in['id']])->fetchColumn();if($ts!==false&&!sede_ok($ts))out(['error'=>'No tienes acceso a esa sede'],403);q("DELETE FROM turnos WHERE id=?",[(int)$in['id']]);out(['ok'=>1]);
  case 'turnos_plantilla':$f=__DIR__.'/plantilla_turnos.xlsx'; // sube plantilla_turnos.xlsx junto a este archivo; si no existe se entrega un CSV con los encabezados
   if(is_file($f)){header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');header('Content-Disposition: attachment; filename=plantilla_turnos.xlsx');header('Content-Length: '.filesize($f));readfile($f);exit;}
@@ -615,6 +668,7 @@ if($a=$_GET['api']??null){
  case 'tarjeta_capturar': // lee el número del tag NFC / tarjeta que el usuario pasa por el lector (a partir de sus eventos de acceso)
   session_write_close();set_time_limit(60);
   $l=q("SELECT * FROM dispositivos WHERE id=? AND ip<>''",[(int)($in['lector']??0)])->fetch();if(!$l)out(['error'=>'Lector no encontrado o sin IP configurada'],404);
+  if(!sede_ok((int)$l['sede_id']))out(['error'=>'No tienes acceso a ese lector'],403);
   $t0=time();$lim=$t0+25;
   while(time()<$lim){
    [$c,$b]=rd($l,'POST','/ISAPI/AccessControl/AcsEvent?format=json',json_encode(['AcsEventCond'=>['searchID'=>'t'.$t0,'searchResultPosition'=>0,'maxResults'=>30,'major'=>5,'minor'=>0,'startTime'=>date('c',$t0-1),'endTime'=>date('c',$t0+3600)]]),'application/json',8);
@@ -632,12 +686,13 @@ if($a=$_GET['api']??null){
   foreach(($in['items']??[]) as $it){$cod=trim((string)($it['codigo']??''));$b64=(string)($it['foto']??'');$bin=base64_decode($b64,true);
    if($cod===''||$bin===false||strlen($bin)<2000||substr($bin,0,2)!=="\xFF\xD8"){$err[]="$cod: imagen inválida (se necesita un JPG)";continue;}
    if(strlen($bin)>204800){$err[]="$cod: la imagen supera 200 KB";continue;}
-   $id=q("SELECT id FROM personas WHERE codigo=?",[$cod])->fetchColumn();if(!$id){$err[]="$cod: la persona no existe";continue;}
+   $id=pers_id_codigo($cod);if(!$id){$err[]="$cod: la persona no existe o no tienes acceso";continue;}
    q("UPDATE personas SET foto=? WHERE id=?",[$b64,$id]);encolar((int)$id);$ok++;}
   out(['guardados'=>$ok,'errores'=>$err,'cola'=>$ok?procesar_cola():null]);
  case 'rostro_capturar': // captura el rostro con la cámara del propio lector (ISAPI CaptureFaceData) y devuelve un JPEG
   session_write_close();set_time_limit(120);
   $l=q("SELECT * FROM dispositivos WHERE id=? AND ip<>''",[(int)($in['lector']??0)])->fetch();if(!$l)out(['error'=>'Lector no encontrado o sin IP configurada'],404);
+  if(!sede_ok((int)$l['sede_id']))out(['error'=>'No tienes acceso a ese lector'],403);
   $xml='<?xml version="1.0" encoding="UTF-8"?><CaptureFaceDataCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema"><captureInfrared>false</captureInfrared><dataType>binary</dataType></CaptureFaceDataCond>';
   [$c,$b]=rd($l,'POST','/ISAPI/AccessControl/CaptureFaceData',$xml,'application/xml',70);
   $jpg=null;$a0=strpos($b,"\xFF\xD8\xFF");$z0=strrpos($b,"\xFF\xD9");
@@ -650,7 +705,7 @@ if($a=$_GET['api']??null){
    if($im){$w=imagesx($im);$h=imagesy($im);$k=min(1,640/max($w,$h));$nn=imagescale($im,max(1,(int)round($w*$k)));ob_start();imagejpeg($nn,null,80);$j2=ob_get_clean();if(strlen($j2)>1000)$jpg=$j2;}}
   if(strlen($jpg)>204800)out(['error'=>'La imagen capturada supera 200 KB y no se pudo reducir (activa la extensión GD de PHP)'],422);
   $b64=base64_encode($jpg);
-  if(!empty($in['persona'])){$id=q("SELECT id FROM personas WHERE id=?",[(int)$in['persona']])->fetchColumn();if(!$id)out(['error'=>'no existe'],404);
+  if(!empty($in['persona'])){$id=q("SELECT id FROM personas WHERE id=?",[(int)$in['persona']])->fetchColumn();if(!$id||!pers_ok((int)$id))out(['error'=>'No tienes acceso a esa persona'],403);
    q("UPDATE personas SET foto=? WHERE id=?",[$b64,$id]);encolar((int)$id);out(['ok'=>1,'cola'=>procesar_cola()]);}
   out(['ok'=>1,'foto'=>$b64]);
  case 'cert_confiar': // fija el certificado HTTPS de un lector o DVR: primero se muestra, luego (confirmado) se guarda
@@ -857,44 +912,61 @@ if($a=$_GET['api']??null){
   foreach($in['sedes'] as $s)q("INSERT INTO persona_sede VALUES(?,?)",[$id,(int)$s]);try{encolar((int)$id);procesar_cola();}catch(Throwable $e){}out(['ok'=>1]);
  case 'usuario': // el administrador crea o actualiza un usuario: la contraseña que pone es TEMPORAL y el usuario debe cambiarla al entrar
   $un=trim((string)($in['usuario']??''));if(strlen((string)($in['clave']??''))<10||$un==='')out(['error'=>'Usuario requerido y clave de 10+ caracteres'],400);
-  $c=cfg();$sv=0;$uc=[];$ant=[];foreach($c['usuarios'] as $x){if(strcasecmp($x['usuario'],$un)==0){$sv=(int)($x['sv']??0)+1;$ant=array_intersect_key($x,['permisos'=>1,'camaras'=>1,'sedes'=>1]);continue;}$uc[]=$x;}
-  $nu=['usuario'=>$un,'hash'=>password_hash($in['clave'],PASSWORD_DEFAULT),'rol'=>($in['rol']??'')=='admin'?'admin':'consulta','sv'=>$sv]+$ant; // se conservan los permisos que ya tenía
-  $yo=strcasecmp($un,(string)$_SESSION['u'])==0;if(!$yo)$nu['cambiar']=true;else $_SESSION['sv']=$sv;
-  $uc[]=$nu;$c['usuarios']=$uc;
-  if(!array_filter($c['usuarios'],fn($u)=>$u['rol']=='admin'))out(['error'=>'Debe existir al menos un administrador'],400);
-  csave($c);lim_clr('u:'.strtolower($un));out(['ok'=>1,'temporal'=>!$yo]);
+  $yo=strcasecmp($un,(string)$_SESSION['u'])==0;$sv=0;
+  $res=cfg_mut(function($c)use($un,$in,$yo,&$sv){
+   $uc=[];$ant=[];foreach($c['usuarios'] as $x){if(strcasecmp($x['usuario'],$un)==0){$sv=(int)($x['sv']??0)+1;$ant=array_intersect_key($x,['permisos'=>1,'camaras'=>1,'sedes'=>1]);continue;}$uc[]=$x;}
+   $nu=['usuario'=>$un,'hash'=>password_hash($in['clave'],PASSWORD_DEFAULT),'rol'=>($in['rol']??'')=='admin'?'admin':'consulta','sv'=>$sv]+$ant; // se conservan los permisos que ya tenía
+   if(!$yo)$nu['cambiar']=true;
+   $uc[]=$nu;$c['usuarios']=$uc;
+   if(!array_filter($c['usuarios'],fn($u)=>$u['rol']=='admin'))throw new Aviso('Debe existir al menos un administrador');
+   return $c;});
+  if($res===false)out(['error'=>'No se pudo guardar la configuración: revisa los permisos de la carpeta de datos'],500);
+  if($yo)$_SESSION['sv']=$sv;
+  lim_clr('u:'.strtolower($un));out(['ok'=>1,'temporal'=>!$yo]);
  case 'usuario_permisos': // el administrador define a qué secciones, cámaras y sedes tiene acceso un usuario
-  $un=trim((string)($in['usuario']??''));$c=cfg();$ix=null;foreach($c['usuarios'] as $k=>$x)if(strcasecmp($x['usuario'],$un)==0)$ix=$k;
-  if($ix===null)out(['error'=>'Usuario no encontrado'],404);if($c['usuarios'][$ix]['rol']=='admin')out(['error'=>'Los administradores siempre tienen todos los permisos'],400);
-  $c['usuarios'][$ix]['permisos']=array_values(array_intersect(array_map('strval',(array)($in['permisos']??[])),array_keys(PERMISOS)));
-  $idc=array_map('intval',q("SELECT id FROM camaras")->fetchAll(PDO::FETCH_COLUMN));$ids=array_map('intval',q("SELECT id FROM sedes")->fetchAll(PDO::FETCH_COLUMN));
-  if(isset($in['camaras'])&&is_array($in['camaras']))$c['usuarios'][$ix]['camaras']=array_values(array_intersect(array_map('intval',$in['camaras']),$idc));else unset($c['usuarios'][$ix]['camaras']);
-  if(isset($in['sedes'])&&is_array($in['sedes']))$c['usuarios'][$ix]['sedes']=array_values(array_intersect(array_map('intval',$in['sedes']),$ids));else unset($c['usuarios'][$ix]['sedes']);
-  if(csave($c)===false)out(['error'=>'No se pudo guardar la configuración'],500);
-  audit('usuario_permisos','usuario='.$c['usuarios'][$ix]['usuario'].' secciones='.implode(',',$c['usuarios'][$ix]['permisos']).' camaras='.(isset($c['usuarios'][$ix]['camaras'])?count($c['usuarios'][$ix]['camaras']):'todas').' sedes='.(isset($c['usuarios'][$ix]['sedes'])?count($c['usuarios'][$ix]['sedes']):'todas'));
+  $un=trim((string)($in['usuario']??''));
+  $res=cfg_mut(function($c)use($un,$in){
+   $ix=null;foreach($c['usuarios'] as $k=>$x)if(strcasecmp($x['usuario'],$un)==0)$ix=$k;
+   if($ix===null)throw new Aviso('Usuario no encontrado');
+   if($c['usuarios'][$ix]['rol']=='admin')throw new Aviso('Los administradores siempre tienen todos los permisos');
+   $c['usuarios'][$ix]['permisos']=array_values(array_intersect(array_map('strval',(array)($in['permisos']??[])),array_keys(PERMISOS)));
+   $idc=array_map('intval',q("SELECT id FROM camaras")->fetchAll(PDO::FETCH_COLUMN));$ids=array_map('intval',q("SELECT id FROM sedes")->fetchAll(PDO::FETCH_COLUMN));
+   if(isset($in['camaras'])&&is_array($in['camaras']))$c['usuarios'][$ix]['camaras']=array_values(array_intersect(array_map('intval',$in['camaras']),$idc));else unset($c['usuarios'][$ix]['camaras']);
+   if(isset($in['sedes'])&&is_array($in['sedes']))$c['usuarios'][$ix]['sedes']=array_values(array_intersect(array_map('intval',$in['sedes']),$ids));else unset($c['usuarios'][$ix]['sedes']);
+   return $c;});
+  if($res===false)out(['error'=>'No se pudo guardar la configuración'],500);
+  $x=null;foreach($res['usuarios'] as $u)if(strcasecmp($u['usuario'],$un)==0)$x=$u;
+  audit('usuario_permisos','usuario='.$x['usuario'].' secciones='.implode(',',$x['permisos']).' camaras='.(isset($x['camaras'])?count($x['camaras']):'todas').' sedes='.(isset($x['sedes'])?count($x['sedes']):'todas'));
   out(['ok'=>1]);
  case 'usuario_reset': // el administrador genera una contraseña temporal para otro usuario
   $un=trim((string)($in['usuario']??''));if(strcasecmp($un,(string)$_SESSION['u'])==0)out(['error'=>'Para tu propia contraseña usa «Cambiar mi contraseña»'],400);
-  $c=cfg();$ix=null;foreach($c['usuarios'] as $k=>$x)if(strcasecmp($x['usuario'],$un)==0)$ix=$k;if($ix===null)out(['error'=>'Usuario no encontrado'],404);
   $al='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';$t='';for($i=0;$i<12;$i++)$t.=$al[random_int(0,strlen($al)-1)];$t=implode('-',str_split($t,4));
-  $c['usuarios'][$ix]['hash']=password_hash($t,PASSWORD_DEFAULT);$c['usuarios'][$ix]['cambiar']=true;$c['usuarios'][$ix]['sv']=(int)($c['usuarios'][$ix]['sv']??0)+1; // sv: cierra las sesiones abiertas de ese usuario
-  if(csave($c)===false)out(['error'=>'No se pudo guardar la configuración'],500);
-  lim_clr('u:'.strtolower($c['usuarios'][$ix]['usuario']));audit('usuario_reset','usuario='.$c['usuarios'][$ix]['usuario']);
-  out(['ok'=>1,'usuario'=>$c['usuarios'][$ix]['usuario'],'temporal'=>$t]);
+  $res=cfg_mut(function($c)use($un,$t){
+   $ix=null;foreach($c['usuarios'] as $k=>$x)if(strcasecmp($x['usuario'],$un)==0)$ix=$k;
+   if($ix===null)throw new Aviso('Usuario no encontrado');
+   $c['usuarios'][$ix]['hash']=password_hash($t,PASSWORD_DEFAULT);$c['usuarios'][$ix]['cambiar']=true;$c['usuarios'][$ix]['sv']=(int)($c['usuarios'][$ix]['sv']??0)+1; // sv: cierra las sesiones abiertas de ese usuario
+   return $c;});
+  if($res===false)out(['error'=>'No se pudo guardar la configuración'],500);
+  lim_clr('u:'.strtolower($un));audit('usuario_reset','usuario='.$un);
+  out(['ok'=>1,'usuario'=>$un,'temporal'=>$t]);
  case 'clave_cambiar': // cada usuario cambia su propia contraseña (también es el paso obligatorio con una contraseña temporal)
   $ck='c:'.strtolower((string)$_SESSION['u']);if(count(lim_get($ck))>=5)out(['error'=>'Demasiados intentos con la contraseña actual. Espera unos minutos.'],429);
-  $c=cfg();$ix=null;foreach($c['usuarios'] as $k=>$x)if(strcasecmp($x['usuario'],(string)$_SESSION['u'])==0)$ix=$k;if($ix===null)out(['error'=>'Usuario no encontrado'],404);
   $act=(string)($in['actual']??'');$nue=(string)($in['nueva']??'');
-  if(!password_verify($act,$c['usuarios'][$ix]['hash'])){lim_add($ck);usleep(700000);audit('clave_cambio_fallido');out(['error'=>'La contraseña actual no es correcta'],400);}
-  if(strlen($nue)<10)out(['error'=>'La nueva contraseña debe tener 10 caracteres o más'],400);
-  if($nue===$act)out(['error'=>'La nueva contraseña debe ser distinta de la actual'],400);
-  if(strcasecmp($nue,(string)$_SESSION['u'])==0)out(['error'=>'La contraseña no puede ser igual al nombre de usuario'],400);
-  $c['usuarios'][$ix]['hash']=password_hash($nue,PASSWORD_DEFAULT);unset($c['usuarios'][$ix]['cambiar']);$c['usuarios'][$ix]['sv']=(int)($c['usuarios'][$ix]['sv']??0)+1;
-  if(csave($c)===false)out(['error'=>'No se pudo guardar la configuración'],500);
-  lim_clr($ck);audit('clave_cambiada');$_SESSION['sv']=$c['usuarios'][$ix]['sv'];unset($_SESSION['cambiar']);session_regenerate_id(true);out(['ok'=>1]);
+  $res=cfg_mut(function($c)use($ck,$act,$nue){
+   $ix=null;foreach($c['usuarios'] as $k=>$x)if(strcasecmp($x['usuario'],(string)$_SESSION['u'])==0)$ix=$k;
+   if($ix===null)throw new Aviso('Usuario no encontrado');
+   if(!password_verify($act,$c['usuarios'][$ix]['hash'])){lim_add($ck);audit('clave_cambio_fallido');throw new Aviso('La contraseña actual no es correcta');}
+   if(strlen($nue)<10)throw new Aviso('La nueva contraseña debe tener 10 caracteres o más');
+   if($nue===$act)throw new Aviso('La nueva contraseña debe ser distinta de la actual');
+   if(strcasecmp($nue,(string)$_SESSION['u'])==0)throw new Aviso('La contraseña no puede ser igual al nombre de usuario');
+   $c['usuarios'][$ix]['hash']=password_hash($nue,PASSWORD_DEFAULT);unset($c['usuarios'][$ix]['cambiar']);$c['usuarios'][$ix]['sv']=(int)($c['usuarios'][$ix]['sv']??0)+1;
+   return $c;});
+  if($res===false)out(['error'=>'No se pudo guardar la configuración'],500);
+  $sv=0;foreach($res['usuarios'] as $x)if(strcasecmp($x['usuario'],(string)$_SESSION['u'])==0)$sv=(int)($x['sv']??0);
+  lim_clr($ck);audit('clave_cambiada');$_SESSION['sv']=$sv;unset($_SESSION['cambiar']);session_regenerate_id(true);out(['ok'=>1]);
  case 'logo':$lf=$_FILES['f']??null;if(!$lf||($lf['error']??1)!==UPLOAD_ERR_OK||$lf['size']>=1e6)out(['error'=>'Sube un PNG de menos de 1 MB'],400);
   $gi=@getimagesize($lf['tmp_name']);if(!$gi||$gi[2]!==IMAGETYPE_PNG)out(['error'=>'El archivo no es un PNG válido'],400);
-  move_uploaded_file($lf['tmp_name'],dd().'/logo.png');out(['ok'=>1]);
+  if(!move_uploaded_file($lf['tmp_name'],dd().'/logo.png'))out(['error'=>'No se pudo guardar el logotipo: revisa los permisos de la carpeta de datos'],500);out(['ok'=>1]);
  case 'logoimg':header('Content-Type: image/png');readfile(dd().'/logo.png');exit;
  }}catch(Throwable $e){error_log('[accesos] '.($a??'').': '.$e->getMessage());
  if($e instanceof Aviso)out(['error'=>$e->getMessage()],400);
@@ -949,7 +1021,7 @@ window.addEventListener('appinstalled',()=>{DIP=null;instBtn()});
 async function instalar(){if(DIP){DIP.prompt();try{await DIP.userChoice}catch(e){}DIP=null;instBtn();return}
  alert(esIos()?'Para instalar en iPhone o iPad: abre esta página en Safari, toca el botón Compartir (cuadro con flecha) y elige «Añadir a pantalla de inicio».':'Para instalar: abre el menú del navegador (⋮) y elige «Instalar aplicación» o «Añadir a pantalla de inicio».')}
 const pie=()=>{requestAnimationFrame(instBtn);return `<footer class=pie><img src="?logohh" alt="Soporte Tecnológico Hhernandez"><div><b>Soporte Tecnológico Hhernandez</b><br>Control de Accesos · Versión ${VER}<a href=# class=instbtn style=display:none onclick="instalar();return false">⬇ Instalar aplicación</a></div></footer>`};
-let S={},CSRF='';const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S={},CSRF='';const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(a,body,qs=''){const o=body?{method:'POST',headers:{'X-CSRF':CSRF,'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
  const r=await fetch('?api='+a+qs,o),tx=await r.text();let j;try{j=JSON.parse(tx)}catch(e){throw new Error(r.status==504||r.status==502||r.status==408?'Tiempo de espera agotado (HTTP '+r.status+'): el DVR o el lector no respondió a tiempo.':'El servidor devolvió una página en lugar de datos (HTTP '+r.status+'). Suele ser un error de PHP o un bloqueo del servidor; revisa el registro de errores de PHP.')}if(r.status==401&&a!='login'){clearInterval(timer);if(!$('#lu'))boot();throw 0}if(j.error=='cambiar'){boot();throw 0}if(j.error)throw new Error(j.error);return j}
 async function boot(){clearInterval(timer);try{S=await(await fetch('?api=me')).json();if(S.error){return S.error=='ruta'?rutaUI():S.error=='setup'?setupUI():loginUI()}CSRF=S.csrf;if(S.cambiar)return cambiarUI();shell()}catch(e){$('#app').textContent='Error: '+e.message}}
@@ -970,7 +1042,7 @@ function primeraTab(){const o=[['live',['live']],['rep',['rep']],['cal',['cal']]
 function shell(){const adm=S.rol=='admin';$('#app').innerHTML=`<div class=app><aside class=sidebar id=sb><div class=brand>${S.logo?'<img src="?api=logoimg">':'<div class=brand-icon>'+esc((S.empresa||'?').slice(0,2).toUpperCase())+'</div>'}<div><h2>${esc(S.empresa)}</h2><small>Control & Asistencia</small></div></div>
 <nav class=nav><div class=nav-section>Principal</div>${has('live')?`<button onclick=tab('live') id=t_live><span class=nav-icon>▦</span>Tiempo real</button>`:''}${has('rep')?`<button onclick=tab('rep') id=t_rep><span class=nav-icon>▤</span>Reportes</button>`:''}${has('cal')?`<button onclick=tab('cal') id=t_cal><span class=nav-icon>◷</span>Calendario</button>`:''}${has('cam')?`<button onclick=tab('cam') id=t_cam><span class=nav-icon>◉</span>Cámaras</button>`:''}${has('rec','rec_dl')?`<button onclick=tab('rec') id=t_rec><span class=nav-icon>⏺</span>Grabaciones</button>`:''}${has('turnos','turnos_edit')?`<button onclick=tab('turnos') id=t_turnos><span class=nav-icon>🗓</span>Turnos</button>`:''}${(adm||has('personal'))?'<div class=nav-section>Sistema</div>'+(has('personal')?'<button onclick=tab("personal") id=t_personal><span class=nav-icon>♙</span>Personal</button>':'')+(adm?'<button onclick=tab("speed") id=t_speed><span class=nav-icon>⚡</span>Velocidad</button><button onclick=tab("cfg") id=t_cfg><span class=nav-icon>⚙</span>Configuración</button>':''):''}</nav>
 <div class=sidebar-bottom>Sesión: <b>${esc(S.u)}</b> (${S.rol=='admin'?'administrador':'usuario'})<button class="b g" onclick="miClave()">🔑 Cambiar mi contraseña</button><button class="b g" onclick="api('logout',{}).then(boot)">Salir</button></div></aside>
-<main class=main><header class=topbar><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-toggle" onclick="sb.classList.toggle('open')">☰</button><div><div class=topbar-title id=topTitle></div><div class=topbar-sub>Panel de control de accesos y asistencia</div></div></div><div class=avatar>${esc(S.u.slice(0,2).toUpperCase())}</div></header><section class=content id=v></section>${pie()}</main></div>`;const pt=primeraTab();if(pt)tab(pt);else $('#v').innerHTML='<div class=card><h3>Sin secciones asignadas</h3><p>Tu usuario todavía no tiene secciones habilitadas. Pídele al administrador que te asigne permisos.</p></div>'}
+<main class=main><header class=topbar><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-toggle" onclick="sb.classList.toggle('open')">☰</button><div><div class=topbar-title id=topTitle></div><div class=topbar-sub>Panel de control de accesos y asistencia</div></div></div><div class=avatar>${esc(S.u.slice(0,2).toUpperCase())}</div></header><section class=content>${adm&&S.ruta_riesgo?`<div class=card style="border-color:#dc2626"><b class=bad>⚠ La carpeta privada de datos está dentro de la carpeta pública del sitio.</b> En Apache la protege el archivo <code>.htaccess</code>; en nginx debes bloquearla en la configuración del servidor. Muévela desde <a href=# onclick="tab('cfg');return false">Configuración → Carpeta de datos</a>.</div>`:''}<div id=v></div></section>${pie()}</main></div>`;const pt=primeraTab();if(pt)tab(pt);else $('#v').innerHTML='<div class=card><h3>Sin secciones asignadas</h3><p>Tu usuario todavía no tiene secciones habilitadas. Pídele al administrador que te asigne permisos.</p></div>'}
 let timer;function tab(t){clearInterval(timer);clearInterval(window.hb);$('#topTitle').textContent={live:'Tiempo real',rep:'Reportes',cal:'Calendario',cam:'Cámaras',rec:'Grabaciones',turnos:'Turnos',personal:'Personal',speed:'Test de velocidad',cfg:'Configuración'}[t];sb.classList.remove('open');document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id=='t_'+t));({live,rep,cal,cam,rec,turnos,personal,speed,cfg})[t]()}
 const ini=n=>String(n||'?').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase(),pv=(n,c)=>`<div class=person><div class=person-avatar>${esc(ini(n))}</div><div><strong>${esc(n)}</strong><span>ID ${esc(c)}</span></div></div>`;
 async function live(){v.innerHTML=`<div class=stats id=st></div><div class=card><div class=card-head><h3>Últimas marcaciones</h3>${S.rol=='admin'?'<button class=b onclick=doSync(this)>⟳ Sincronizar</button>':''}</div><div class=w><table id=lt></table></div></div>`;
@@ -1146,13 +1218,13 @@ async function medir(){try{const r=await api('diag');alert('Carga del servidor (
 const alertCola=c=>{if(c&&c.fallidas)alert(c.fallidas+' envío(s) quedaron en cola (lector sin conexión o con error). Se reintentarán solos.')};
 async function recuperar(id){const d=prompt('Recuperar marcaciones del lector desde (AAAA-MM-DD):',new Date(Date.now()-7*864e5).toISOString().slice(0,10));if(!d)return;try{const r=await api('sync',{desde:d+'T00:00:00',lector:id});alert(r.nuevas+' marcaciones recuperadas'+(r.errores.length?'\n'+r.errores.join('\n'):''));cfg()}catch(e){alert(e.message)}}
 async function personal(){const P=await api('personal'),sd=P.sedes;window.PD=P;
- v.innerHTML=`<div class=card><div class=card-head><h3>Personas, huellas, rostros y tarjetas RFID</h3><div class=row><button class=b onclick=pForm({todas:1})>＋ Nueva persona</button><button class="b g" onclick=pImportar()>⇩ Importar desde lector</button><button class="b g" onclick=pRostros()>🖼 Rostros desde imágenes</button><button class="b g" onclick=pSync(this)>⟳ Sincronizar con lectores</button></div></div>
+ v.innerHTML=`<div class=card><div class=card-head><h3>Personas, huellas, rostros y tarjetas RFID</h3><div class=row><button class=b onclick=pForm({todas:${S.rol=='admin'?1:0}})>＋ Nueva persona</button><button class="b g" onclick=pImportar()>⇩ Importar desde lector</button><button class="b g" onclick=pRostros()>🖼 Rostros desde imágenes</button><button class="b g" onclick=pSync(this)>⟳ Sincronizar con lectores</button></div></div>
  <p style="color:var(--muted);font-size:12px">Los cambios se envían a los lectores de las sedes asignadas. Si un lector no responde, quedan en cola y se reenvían solos al recuperar la conexión. Pendientes: <b>${P.cola.length}</b></p>
- <div class=w><table><tr><th>Persona<th>Tarjeta<th>Rostro<th>Huellas<th>Código<th>Acceso<th>Estado<th></tr>${P.personas.map(p=>`<tr><td>${pv(p.nombre,p.codigo)}<td>${esc(p.tarjetas?p.tarjetas.split(',').map(x=>x.slice(x.indexOf(':')+1)).join(', '):(p.tarjeta||'—'))}<td>${p.rostro==1?'✅':'—'}<td>${p.huellas}<td>${p.pin==1?'🔢':'—'}<td>${p.todas==1?'Todas las sedes':esc(sd.filter(s=>(p.sedes||'').split(',').includes(String(s.id))).map(s=>s.nombre).join(', ')||'Sin sedes')}<td>${p.pend>0?'<span class="badge badge-yellow">'+p.pend+' pendiente(s)</span>':'<span class="badge badge-green">Sincronizada</span>'}<td style="white-space:nowrap"><button class="b g" onclick=pEditar(${p.id})>Editar</button> <button class="b g" onclick=pHuella(${p.id})>Huella</button> <button class="b g" onclick=pRostroLector(${p.id})>Rostro</button> <button class="b g" onclick=pBorrar(${p.id})>Eliminar</button></tr>`).join('')}</table></div></div>
+ <div class=w><table><tr><th>Persona<th>Tarjeta<th>Rostro<th>Huellas<th>Código<th>Acceso<th>Estado<th></tr>${P.personas.map(p=>`<tr><td>${pv(p.nombre,p.codigo)}<td>${esc(p.tarjetas?p.tarjetas.split(',').map(x=>x.slice(x.indexOf(':')+1)).join(', '):(p.tarjeta||'—'))}<td>${p.rostro==1?'✅':'—'}<td>${p.huellas}<td>${p.pin==1?'🔢':'—'}<td>${p.todas==1?'Todas las sedes':esc(sd.filter(s=>(p.sedes||'').split(',').includes(String(s.id))).map(s=>s.nombre).join(', ')||'Sin sedes')}<td>${p.pend>0?'<span class="badge badge-yellow">'+p.pend+' pendiente(s)</span>':'<span class="badge badge-green">Sincronizada</span>'}<td style="white-space:nowrap">${S.rol=='admin'||p.todas!=1?`<button class="b g" onclick=pEditar(${p.id})>Editar</button> <button class="b g" onclick=pHuella(${p.id})>Huella</button> <button class="b g" onclick=pRostroLector(${p.id})>Rostro</button> <button class="b g" onclick=pBorrar(${p.id})>Eliminar</button>`:'<span class=badge style="background:#e5e7eb;color:#374151">Solo administrador</span>'}</tr>`).join('')}</table></div></div>
  ${P.cola.length?`<div class=card><div class=card-head><h3>Cola de sincronización</h3><button class=b onclick=pReintentar()>Reintentar todo</button></div><div class=w><table><tr><th>Lector<th>Persona<th>Acción<th>Intentos<th>Último error</tr>${P.cola.map(c=>`<tr><td>${esc(c.lector)}<td>${esc(c.codigo)}<td>${c.accion=='push'?'Enviar':c.accion=='delcard'?'Quitar tarjeta':'Eliminar'}<td>${c.intentos}<td>${esc(c.error||'')}</tr>`).join('')}</table></div></div>`:''}<div id=pf>${(()=>{const m=window.RMSG||'';window.RMSG='';return m})()}</div>`}
 function pForm(p){FOTOCAP='';const sd=PD.sedes,ss=(p.sedes||'').split(',');pf.innerHTML=`<div class=card><div class=card-head><h3>${p.id?'Editar':'Nueva'} persona</h3></div><div class=row><label>Código (ID en el lector)<br><input id=fc value="${esc(p.codigo||'')}" ${p.id?'readonly':''}></label><label>Nombre<br><input id=fn value="${esc(p.nombre||'')}"></label><label>Código numérico (4-8 dígitos)<br><input id=fpin type=password inputmode=numeric maxlength=8 autocomplete=off placeholder="${p.pin==1?'guardado · vacío = conservar':'opcional'}" style="width:160px"></label><button class="b g" type=button onclick=pPinGen()>🎲 Generar</button>${p.pin==1?'<label style="font-size:13px;color:inherit"><input type=checkbox id=fpq> Quitar código</label>':''}<label>Lector (tag / rostro)<br><select id=fl>${PD.lectores.map(l=>`<option value=${l.id}>${esc(l.nombre)}</option>`).join('')}</select></label><label>Foto del rostro (JPG/PNG)<br><input type=file id=ff accept=image/* onchange=fPrev(this)></label><button class="b g" type=button onclick=pCapturarRostro(this)>📷 Capturar rostro</button><img id=fpv alt="" style="height:64px;border-radius:8px;display:none"></div>
 <div style="margin-top:10px"><label>Tarjetas / tags de acceso (puedes asignar varias: 13,56 MHz Mifare/NFC y 125 kHz EM/HID)</label><div id=ftl></div><div class=row><button type=button class="b g" onclick=tAdd()>＋ Agregar tarjeta</button><label>Orden de bytes del UID (13,56 MHz)<br><select id=fno onchange=tOrden()></select></label><button type=button class="b g" onclick=tCalibrar(this)>⚙ Calibrar con el lector</button></div></div>
-<div class=row style="margin-top:8px"><label style="font-size:13px;color:inherit"><input type=checkbox id=fa ${p.todas!=0?'checked':''}> Todas las sedes</label>${sd.map(s=>`<label style="font-size:13px;color:inherit"><input type=checkbox class=fs value=${s.id} ${ss.includes(String(s.id))?'checked':''}> ${esc(s.nombre)}</label>`).join('')}<button class=b onclick=pGuardar()>Guardar y enviar a lectores</button></div></div>`;tInit(p);pf.scrollIntoView()}
+<div class=row style="margin-top:8px"><label style="font-size:13px;color:inherit"><input type=checkbox id=fa ${S.rol=='admin'&&p.todas!=0?'checked':''} ${S.rol=='admin'?'':'disabled'}> Todas las sedes</label>${sd.map(s=>`<label style="font-size:13px;color:inherit"><input type=checkbox class=fs value=${s.id} ${ss.includes(String(s.id))?'checked':''}> ${esc(s.nombre)}</label>`).join('')}<button class=b onclick=pGuardar()>Guardar y enviar a lectores</button></div></div>`;tInit(p);pf.scrollIntoView()}
 const pEditar=id=>pForm(PD.personas.find(p=>p.id==id));
 const foto=f=>new Promise((ok,no)=>{if(!f)return ok('');const r=new FileReader();r.onerror=()=>no(new Error('No se pudo leer «'+f.name+'»'));
  r.onload=()=>{const i=new Image();i.onerror=()=>no(new Error('«'+f.name+'» no es una imagen válida (usa JPG o PNG)'));

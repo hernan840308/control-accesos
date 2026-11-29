@@ -1,5 +1,7 @@
 # Datos privados y de ejecución: NUNCA deben subirse al repositorio
 config.json
+config.lock
+.config-*.tmp
 secret.key
 logo.png
 ruta_datos.php

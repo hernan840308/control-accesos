@@ -10,6 +10,28 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [2.9] — Correcciones de seguridad y robustez
+
+### Corregido
+- La opción **«Cualquiera»** de autenticación HTTP ahora se aplica también a la sincronización de marcaciones, a las pruebas de DVR y a las altas/capturas contra lectores (antes varias llamadas seguían forzando Digest).
+- `config.json` se guarda de forma **atómica** y con bloqueo de lectura-modificación-escritura, para que dos cambios simultáneos no se pisen.
+- Los cambios de usuarios, permisos, restablecimientos y contraseña propia **comprueban que la configuración se guardó**; si falla, responden error en vez de «ok».
+- Los turnos validan fechas reales, días, horas y listas antes de escribir, y la asignación se hace en una **transacción**.
+- Las altas, bajas y cambios de persona se guardan en una **transacción**; al borrar una persona se eliminan también sus tarjetas.
+- Se eliminó la espera de 0,7 s tras un intento fallido (el límite de intentos sigue activo): ya no ocupa procesos de PHP.
+- El escape de las plantillas también cubre el apóstrofo.
+- La subida del logotipo comprueba que el archivo se haya guardado.
+
+### Seguridad
+- **«Personal» respeta las sedes permitidas:** lista solo las personas vinculadas a esas sedes (las de acceso global aparecen en solo lectura) y los lectores de esas sedes; no permite asignar personas a otras sedes ni capturar huellas, rostros o tarjetas desde lectores de otras, y no permite eliminar ni modificar personas de otras sedes o con acceso global (esas solo las gestiona un administrador). Al importar desde un lector, las personas nuevas quedan con acceso solo a la sede de ese lector.
+- `session.use_strict_mode` activado: se rechazan identificadores de sesión que el servidor no haya emitido.
+- Si una instalación antigua conserva `config.json` en la carpeta pública, se crea un `.htaccess` de protección y el administrador ve un **aviso permanente** en todas las pantallas. En nginx hay que bloquear la carpeta en la configuración del servidor.
+
+### Documentación
+- README: versión 2.9 y aclaración del alcance de «Personal» con sedes permitidas.
+
+---
+
 ## [2.8] — Aviso cuando no se puede crear el código de instalación
 
 ### Corregido
@@ -234,6 +256,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[2.9]: #29--correcciones-de-seguridad-y-robustez
 [2.8]: #28--aviso-cuando-no-se-puede-crear-el-código-de-instalación
 [2.7]: #27--permisos-por-usuario
 [2.6]: #26--cambio-de-contraseña-y-contraseñas-temporales
