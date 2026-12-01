@@ -352,6 +352,12 @@ PHP_VER="$("$PHP_BIN" -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
 PHP_MAJOR="${PHP_VER%%.*}"
 [ "$PHP_MAJOR" -ge 8 ] || die "PHP ${PHP_VER} es demasiado antiguo: el portal necesita PHP 8.0 o superior."
 log "PHP ${PHP_VER}: ${PHP_BIN}"
+# Sesiones de 4 horas, igual que IDLE del portal. Sin esto, el cron sessionclean
+# de Debian/Ubuntu borra las sesiones a los 24 minutos y el usuario vuelve al login.
+for d in "/etc/php/${PHP_VER}/fpm/conf.d" "/etc/php/${PHP_VER}/cli/conf.d" /etc/php.d /etc/php/conf.d /etc/php*/conf.d; do
+  [ -d "$d" ] || continue
+  printf '[Session]\nsession.gc_maxlifetime = 14400\n' > "$d/99-control-accesos.ini"
+done
 
 PHP_MODULES="$("$PHP_BIN" -m 2>/dev/null || true)"
 MISSING_EXT=""
@@ -621,6 +627,7 @@ start_php_fpm() {
 
 PHP_SERVICE=""
 start_php_fpm || die "No se pudo iniciar PHP-FPM. Revisa: systemctl status php${PHP_VER}-fpm"
+restart_service "$PHP_SERVICE" >/dev/null 2>&1 || true
 log "PHP-FPM activo: ${PHP_SERVICE}"
 
 detect_php_sock() {

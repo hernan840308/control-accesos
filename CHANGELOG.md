@@ -10,6 +10,17 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [3.0.2] — Sesiones de 4 horas
+
+### Corregido
+- El cron `sessionclean` de Debian/Ubuntu borraba las sesiones a los 24 minutos porque `session.gc_maxlifetime` estaba en 1440 s en `php.ini`, aunque el portal usa 14400 s. Ahora el instalador fija `session.gc_maxlifetime = 14400` en las configuraciones de PHP-FPM y CLI, y reinicia PHP-FPM.
+- Esto evita que al recargar la página después de ~24 minutos el portal vuelva a la pantalla de inicio de sesión.
+
+### Documentación
+- README: versión 3.0.2.
+
+---
+
 ## [3.0.1] — Ajuste de la prueba RTSP
 
 ### Corregido
@@ -328,6 +339,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[3.0.2]: #302--sesiones-de-4-horas
 [3.0.1]: #301--ajuste-de-la-prueba-rtsp
 [3.0]: #30--arquitectura-modular-y-soporte-multiprotocolo
 [2.11]: #211--instalador-automático
