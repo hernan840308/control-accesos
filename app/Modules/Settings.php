@@ -99,7 +99,8 @@ case 'dvr_del':q("DELETE FROM camaras WHERE dvr_id=?",[$in['id']]);q("DELETE FRO
  case 'dvr_test':$dv=q("SELECT * FROM dvrs WHERE id=?",[$in['id']])->fetch();if(!$dv)out(['ok'=>false,'http'=>0,'msg'=>'DVR no encontrado'],404);if(!clave_ok($dv))out(['ok'=>false,'http'=>0,'msg'=>'Este DVR no tiene clave guardada (o no se pudo descifrar). Escríbela en Configuración y pulsa Guardar.']);
   if(device_driver('dvrs',$dv)!=='hikvision'){[$c,$b]=driver_dvr_test($dv);out(['ok'=>$c==200,'http'=>$c,'msg'=>$c==200?'Conexión correcta':('El equipo respondió HTTP '.$c.'. Revisa IP, puerto, usuario y clave.')]);}
   if(($dv['modo']??'rtsp')=='rtsp'){if(!trim((string)@shell_exec('command -v ffmpeg')))out(['ok'=>false,'http'=>0,'msg'=>'ffmpeg no está instalado en el servidor: es necesario para el modo RTSP.']);
-   $o=(string)@shell_exec('timeout 15 ffmpeg -loglevel quiet -rtsp_transport tcp -i '.escapeshellarg(rtsp_url($dv,1,false)).' -frames:v 1 -f image2pipe -c:v mjpeg - 2>/dev/null');
+   $hd=aj('rtsp_flujo','secundario')=='principal';
+   $o=(string)@shell_exec('timeout 15 ffmpeg -loglevel quiet -rtsp_transport tcp -i '.escapeshellarg(rtsp_url($dv,1,$hd)).' -frames:v 1 -f image2pipe -c:v mjpeg - 2>/dev/null');
    out(['ok'=>strlen($o)>1000,'http'=>0,'msg'=>strlen($o)>1000?null:'No se recibió video por RTSP: revisa IP, puerto RTSP (554), usuario y clave. Varios intentos fallidos bloquean la cuenta del DVR unos 30 minutos.']);}
   [$c,$b]=snap($dv,1);out(['ok'=>$c==200&&strlen($b)>100,'http'=>$c,'msg'=>$c==401?'El DVR rechazó el usuario o la clave (HTTP 401). Revisa los datos: varios intentos fallidos bloquean la cuenta del DVR unos 30 minutos.':($c==0?'No se pudo conectar con el DVR: revisa IP y puerto.':null)]);
  case 'dvr_audio':session_write_close(); // ¿el canal del DVR está enviando audio por RTSP? (si no lo envía, ningún código del servidor puede inventarlo)

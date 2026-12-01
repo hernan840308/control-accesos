@@ -10,6 +10,16 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [3.0.1] — Ajuste de la prueba RTSP
+
+### Corregido
+- La prueba de DVR en modo RTSP usa ahora el flujo configurado (`rtsp_flujo`: principal o secundario) en vez de forzar siempre el subflujo. En equipos que solo publican el canal principal (por ejemplo el lector DS-K1T321MFWX), la prueba ya devuelve video.
+
+### Documentación
+- README: versión 3.0.1.
+
+---
+
 ## [3.0] — Arquitectura modular y soporte multiprotocolo
 
 ### Cambiado
@@ -318,6 +328,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[3.0.1]: #301--ajuste-de-la-prueba-rtsp
 [3.0]: #30--arquitectura-modular-y-soporte-multiprotocolo
 [2.11]: #211--instalador-automático
 [2.10]: #210--copias-de-seguridad-y-restauración
