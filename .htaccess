@@ -1,0 +1,15 @@
+# Portal de Control de Accesos · reglas para Apache.
+# En nginx estas reglas están en la configuración del sitio.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^iclock/(.*)$ index.php?iclock=$1 [L,QSA]
+</IfModule>
+<Files "ruta_datos.php">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</Files>

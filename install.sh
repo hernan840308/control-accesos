@@ -141,6 +141,7 @@ if [ -n "$ADMIN_PASS" ] && [ "${#ADMIN_PASS}" -lt 10 ]; then
   die "La contraseña del administrador debe tener 10 caracteres o más."
 fi
 [ -f "$SCRIPT_DIR/index.php" ] || die "No encuentro index.php junto a install.sh."
+[ -f "$SCRIPT_DIR/app/bootstrap.php" ] || die "No encuentro la carpeta app/ junto a install.sh."
 
 # ---------------------------------------------------------------------------
 # Sistema operativo
@@ -428,8 +429,16 @@ if [ -f "$APP_DIR/index.php" ] && ! cmp -s "$SCRIPT_DIR/index.php" "$APP_DIR/ind
   cp -a "$APP_DIR/index.php" "$APP_DIR/index.php.bak-$(date +%Y%m%d-%H%M%S)"
 fi
 install -m 644 "$SCRIPT_DIR/index.php" "$APP_DIR/index.php"
+if [ -d "$APP_DIR/app" ]; then
+  cp -a "$APP_DIR/app" "$APP_DIR/app.bak-$(date +%Y%m%d-%H%M%S)"
+fi
+install -d -m 755 "$APP_DIR/app"
+cp -a "$SCRIPT_DIR/app/." "$APP_DIR/app/"
 if [ -f "$SCRIPT_DIR/plantilla_turnos.xlsx" ]; then
   install -m 644 "$SCRIPT_DIR/plantilla_turnos.xlsx" "$APP_DIR/plantilla_turnos.xlsx"
+fi
+if [ -f "$SCRIPT_DIR/.htaccess" ] && [ ! -f "$APP_DIR/.htaccess" ]; then
+  install -m 644 "$SCRIPT_DIR/.htaccess" "$APP_DIR/.htaccess"
 fi
 
 # ruta_datos.php solo contiene la ruta, nunca secretos.
@@ -726,6 +735,7 @@ server {
 
     location = /ruta_datos.php { deny all; }
     location = /instalacion.php { deny all; }
+    location ^~ /app/ { deny all; }
     location ^~ /.well-known/acme-challenge/ { root "${APP_DIR}"; }
     location ~ /\.(?!well-known) { deny all; }
 

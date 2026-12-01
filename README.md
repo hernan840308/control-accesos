@@ -1,6 +1,6 @@
 # Portal de Control de Accesos, Asistencia y Videovigilancia
 
-**Soporte Tecnológico Hhernandez** · Versión actual: **2.11** (ver [CHANGELOG.md](CHANGELOG.md))
+**Soporte Tecnológico Hhernandez** · Versión actual: **3.0** (ver [CHANGELOG.md](CHANGELOG.md))
 
 Portal web de un solo archivo (`index.php`) para administrar lectores biométricos Hikvision (probado con el modelo DS-K1T321MFWX), un DVR Hilook/Hikvision, el personal, los turnos, los reportes de asistencia y las cámaras en vivo y grabadas.
 
@@ -17,6 +17,7 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 | **Grabaciones** | Reproducción por fecha y hora, descarga por rango de fechas en MP4 |
 | **Turnos** | Asignación manual y carga masiva desde plantilla de Excel (por mes) |
 | **Personal** | Personas, tarjetas y tags (varias por persona), huellas, rostros, código numérico, sedes |
+| **Marcas** | Lectores Hikvision, Dahua y ZKTeco/eSSL; DVR Hikvision, Hilook, Dahua, Uniview y ONVIF |
 | **Velocidad** (solo administradores) | Test de velocidad de la conexión a internet **del servidor**, con historial |
 | **Configuración** | Base de datos, empresa, sedes y lectores, DVR y cámaras, usuarios, auditoría, carpeta de datos y copias de seguridad (configuración + base de datos) |
 
@@ -51,16 +52,34 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 | Archivo | Dónde | Para qué |
 |---|---|---|
 | `install.sh` | Repositorio | Instalador automático para Debian/Ubuntu, Fedora, RHEL, openSUSE, Arch y Alpine |
-| `index.php` | Carpeta del sitio | Todo el portal (servidor y pantallas) |
+| `index.php` | Carpeta del sitio | Front controller: arranque, rutas públicas, API y vista |
+| `app/` | Carpeta del sitio | Código modular: Support, Devices, Modules, Http y Views |
 | `plantilla_turnos.xlsx` | Junto a `index.php` | Plantilla de carga de turnos (incluida en el repositorio; si falta se entrega un CSV vacío) |
 | `ruta_datos.php` | Junto a `index.php` (lo crea el sistema) | Guarda solo la **ruta** de la carpeta privada de datos |
 | `instalacion.php` | Junto a `index.php` (temporal) | Código de instalación de un solo uso; se borra al terminar |
 | `config.json`, `secret.key`, `logo.png`, `.htaccess` | **Carpeta privada de datos** | Configuración, clave de cifrado, logotipo |
 | `backups/` | **Carpeta privada de datos** | Copias automáticas previas a una restauración (conserva las 5 últimas) |
+| `.htaccess` | Carpeta del sitio | Reglas de Apache para `/iclock` y bloqueo de archivos internos (nginx ya las tiene en su configuración) |
 
 > **Importante:** `config.json` y `secret.key` deben estar **fuera** de la carpeta pública del sitio. Sin `secret.key` no se pueden descifrar las claves de los lectores, DVR ni los códigos numéricos guardados.
 
 ---
+
+### 3.1 Código modular
+
+`index.php` es un **front controller** pequeño. El resto está en `app/`:
+
+```text
+app/
+  bootstrap.php          arranque, sesión, cabeceras y constantes
+  Support/               configuración, base de datos, permisos, seguridad, copias, reportes, importación
+  Http/                  rutas públicas, API, PUSH de ZKTeco y despachador
+  Devices/               Registry.php (marcas y campos) y Drivers.php (Hikvision, Dahua, ZKTeco, ONVIF)
+  Modules/               Auth, Live, People, Shifts, Media, Settings y Backup
+  Views/                 interfaz HTML/JS
+```
+
+Cada módulo de `Modules/` atiende sus propios endpoints y la API conserva las mismas rutas `?api=...`. Para añadir una marca se declara en `app/Devices/Registry.php` y su driver de red en `app/Devices/Drivers.php`; el formulario de Configuración se genera solo.
 
 ## 4. Instalación (primera vez)
 
@@ -75,7 +94,7 @@ sudo bash install.sh
 Detecta la distribución e instala **nginx, PHP-FPM 8+, MariaDB/MySQL, ffmpeg** y las extensiones PHP necesarias (`pdo_mysql`, `curl`, `openssl`, `mbstring`, `simplexml`, `zip`, `gd`). Después:
 
 1. Crea la carpeta web en `/var/www/control-accesos` y la carpeta privada en `/var/lib/control-accesos`.
-2. Copia `index.php` y `plantilla_turnos.xlsx`, y genera `ruta_datos.php`, `config.json`, `secret.key` y el administrador.
+2. Copia `index.php`, la carpeta `app/` y `plantilla_turnos.xlsx`, y genera `ruta_datos.php`, `config.json`, `secret.key` y el administrador.
 3. Crea la base de datos y un usuario de MySQL con permisos mínimos.
 4. Configura PHP-FPM, nginx (límites de subida, video sin búfer, timeouts), SELinux y el cortafuegos.
 5. Muestra la URL, el usuario y una **contraseña inicial aleatoria**; el portal pedirá cambiarla al entrar.
@@ -136,7 +155,7 @@ Se puede volver a ejecutar sin perder nada: si existe `config.json`, conserva la
    sudo chmod 700 /var/lib/control_accesos
    ```
 
-3. Sube `index.php` (y `plantilla_turnos.xlsx`) a la carpeta del sitio.
+3. Sube `index.php`, la carpeta `app/` y `plantilla_turnos.xlsx` a la carpeta del sitio.
 
 ### 4.2 Primer inicio en el navegador
 
@@ -227,22 +246,28 @@ También puedes subir el **logotipo** (PNG de menos de 1 MB).
 ### 5.3 Sedes y lectores
 
 1. Renombra o crea las **sedes**.
-2. En cada sede agrega los **lectores**:
-   - **IP/host y puerto HTTP/ISAPI** (80 por defecto, 443 con HTTPS). El puerto SDK 8000 se guarda solo como referencia.
-   - **Usuario y clave** del lector. Dejar la clave vacía conserva la anterior.
-   - **Abre puerta:** marcada, los lectores reciben a las personas con permiso de puerta. Sin marcar, solo identifican y registran la marcación (sin liberar la cerradura). Al cambiarla, el portal reenvía a las personas de esa sede.
-   - **HTTPS** (opcional, recomendado): ver 8.2.
-3. El estado muestra **Conectado**, **Sin conexión** o **Sin sincronizar**, y cuántas altas están pendientes.
-4. **Recuperar marcaciones** vuelve a traer los eventos de un lector desde una fecha.
+2. En cada sede pulsa **＋ Lector** y elige la **marca** en la lista desplegable. El formulario cambia según la marca:
+   - **Hikvision:** IP/host, puerto HTTP/ISAPI (80 por defecto), HTTPS, usuario, clave, puerto SDK de referencia (8000) y «Abre puerta». Driver completo: marcaciones, altas/bajas, tarjetas, huellas, rostros, lectura de tag y apertura.
+   - **Dahua:** IP/host, puerto HTTP, HTTPS, usuario, clave. En **⚙ Configurar** puedes indicar la ruta de eventos y las rutas HTTP de altas/bajas (`eventos`, `push_url`, `del_url`, `delcard_url`) si tu modelo las expone. Sin esas rutas, el portal puede probar el equipo pero no sincronizar/altas.
+   - **ZKTeco / eSSL:** el equipo funciona por **PUSH/ADMS**, no por polling. Indica el **número de serie** y la **clave de comunicación**; el portal recibe las marcaciones en `http://IP-DEL-PORTAL/iclock/cdata`. En el equipo configura el servidor ADMS con esa URL y el mismo serial. No se usa IP/puerto del equipo para consultar.
+   - **Abre puerta** y **HTTPS** se aplican a los drivers que los soportan.
+3. El estado muestra **Conectado**, **Sin conexión** o **Sin sincronizar**, y cuántas altas están pendientes. En ZKTeco, «Conectado» significa que el portal recibió marcaciones; «Probar» muestra la última recibida.
+4. **Recuperar marcaciones** vuelve a traer eventos desde una fecha en los lectores que permiten polling (Hikvision y Dahua con ruta de eventos). En ZKTeco los eventos llegan solos por PUSH.
+5. Las operaciones de **importar desde el lector**, **capturar huella**, **capturar rostro** y **leer tarjeta** son propias de Hikvision por ISAPI; en otras marcas el servidor responde que no están disponibles.
 
 > La hora de cada lector debe coincidir con la del servidor: la sincronización y la lectura de tags dependen de ello.
 
 ### 5.4 DVR y cámaras
 
-1. Pulsa **＋ Nuevo DVR** y completa nombre, IP o DDNS, puerto HTTP, puerto RTSP (554), modo, usuario, clave y número de canales.
+1. Pulsa **＋ Nuevo DVR**, elige la **marca** y completa los campos que aparecen:
+   - **Hikvision / Hilook:** HTTP/ISAPI + RTSP. Driver completo: directo, snapshots, búsqueda de grabaciones, reproducción y descarga.
+   - **Dahua:** CGI/HTTP + RTSP. Directo, snapshots y reproducción/descarga por rango; la búsqueda de archivos depende del modelo.
+   - **Uniview / ONVIF genérico:** ONVIF Profile S/T + RTSP. Activa ONVIF en el equipo, crea un usuario ONVIF y usa ese usuario/clave. Directo y snapshots; la búsqueda de grabaciones queda pendiente de la API del equipo.
 2. **Modo RTSP** (recomendado): video con audio, requiere ffmpeg. **Modo HTTP**: solo imágenes, sin audio.
-3. **Probar** comprueba la conexión. **Probar audio** indica si el canal envía audio; si no, actívalo en el DVR (tipo de flujo «Video y Audio»).
+3. **Probar** comprueba la conexión con el driver de la marca. **Probar audio** analiza el flujo RTSP del canal.
 4. Ponle nombre a cada canal.
+
+> Matriz de validación de esta entrega: **Hikvision** está probado con equipo real; **Dahua, ZKTeco, Uniview y ONVIF** están implementados por sus protocolos de red, pero no se probaron con hardware de esas marcas. La interfaz lo indica en la ayuda de cada marca.
 
 ### 5.5 Usuarios
 
@@ -439,19 +464,19 @@ Sin `secret.key` no se pueden recuperar las claves cifradas.
 
 ### 9.2 Actualizar a una versión nueva
 
-1. Haz una copia de `index.php` y de la carpeta de datos.
-2. Reemplaza `index.php` (y `plantilla_turnos.xlsx` si cambió).
+1. Haz una copia de `index.php`, de la carpeta `app/` y de la carpeta de datos.
+2. Reemplaza `index.php`, la carpeta `app/` y `plantilla_turnos.xlsx` si cambió.
 3. Entra como administrador: las tablas se actualizan solas.
 4. Recarga con **Ctrl+F5**. Si usas la aplicación instalada, ciérrala y ábrela de nuevo. En Cloudflare, si hay caché agresiva, usa «Purge Everything».
 5. Comprueba la versión en el pie de página y revisa el [CHANGELOG](CHANGELOG.md).
 
-> La versión está en la constante `VERSION` al inicio de `index.php` y sube 0.1 con cada modificación.
+> La versión está en la constante `VERSION` de `app/bootstrap.php` y sube 0.1 con cada modificación.
 
 ### 9.3 Cambiar de servidor
 
-Instala `index.php` y `plantilla_turnos.xlsx` en el nuevo servidor, crea la carpeta de datos y `ruta_datos.php` (o define `CONTROL_DATA_DIR`), entra como administrador con la configuración actual y usa **Restaurar copia** con el `.accbk` del servidor anterior. La copia incluye la configuración de la base de datos, así que el nuevo servidor debe poder conectarse a ese MySQL; si cambias de base, ajusta los datos en Configuración antes o después de restaurar.
+Instala `index.php`, la carpeta `app/` y `plantilla_turnos.xlsx` en el nuevo servidor, crea la carpeta de datos y `ruta_datos.php` (o define `CONTROL_DATA_DIR`), entra como administrador con la configuración actual y usa **Restaurar copia** con el `.accbk` del servidor anterior. La copia incluye la configuración de la base de datos, así que el nuevo servidor debe poder conectarse a ese MySQL; si cambias de base, ajusta los datos en Configuración antes o después de restaurar.
 
-También puedes hacerlo manualmente: copia `index.php`, `plantilla_turnos.xlsx`, la carpeta de datos y la base de datos, y ajusta `ruta_datos.php` y los permisos.
+También puedes hacerlo manualmente: copia `index.php`, la carpeta `app/`, `plantilla_turnos.xlsx`, la carpeta de datos y la base de datos, y ajusta `ruta_datos.php` y los permisos.
 
 ---
 

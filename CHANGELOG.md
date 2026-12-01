@@ -10,6 +10,34 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [3.0] — Arquitectura modular y soporte multiprotocolo
+
+### Cambiado
+- **`index.php` ya no contiene todo el portal**: es un front controller pequeño. El código se dividió en `app/`:
+  - `app/Support/` (configuración, base de datos, permisos, seguridad, copias, reportes e importación),
+  - `app/Devices/` (registro de marcas y drivers),
+  - `app/Modules/` (autenticación, tiempo real, personal, turnos, multimedia, configuración y copias),
+  - `app/Http/` (rutas públicas, API, PUSH de ZKTeco y despacho),
+  - `app/Views/` (interfaz).
+- La API (`?api=...`), la base de datos, `config.json`, `secret.key` y las URLs actuales se mantienen compatibles.
+- `install.sh` copia también `app/`, bloquea `/app/` en nginx y añade reglas de Apache para `/iclock`.
+
+### Añadido
+- **Selector de marca** al crear o editar un lector o DVR, con formulario dinámico según la marca y campos específicos (por ejemplo serial y COMM key en ZKTeco, o ruta de eventos en Dahua).
+- **Registro de marcas** en `app/Devices/Registry.php` y capa de drivers en `app/Devices/Drivers.php`.
+- **Lectores**: Hikvision (ISAPI completo), Dahua (HTTP/CGI; test, sincronización configurable y altas por URL), ZKTeco/eSSL (PUSH/ADMS con recepción de marcaciones en `/iclock/cdata`).
+- **DVR/NVR**: Hikvision, Hilook, Dahua (snapshot, RTSP, reproducción por rango), Uniview y genérico ONVIF (snapshot, RTSP y perfiles).
+- Columnas `marca`, `modelo`, `protocolo`, `serial` y `perfil_json` en `dispositivos` y `dvrs`; esquema **10** con migración automática.
+- Endpoints públicos de ZKTeco: `/iclock/cdata`, `/iclock/getrequest`, `/iclock/devicecmd` y `/iclock/ping` (también `?iclock=...` para Apache).
+- Reglas `.htaccess` para Apache: `/iclock` y bloqueo del código interno.
+
+### Notas
+- Hikvision conserva el comportamiento y se validó con el equipo real.
+- Dahua, ZKTeco, Uniview y ONVIF se implementaron por protocolos de red, pero **no se probaron con hardware de esas marcas** en esta entrega; quedan marcados como «validar en equipo» en la ayuda de Configuración.
+- La búsqueda de grabaciones de Dahua/ONVIF y el envío de altas a ZKTeco quedan pendientes de la API concreta de cada modelo; el directo, snapshots, reproducción por rango (Dahua) y la recepción PUSH de ZKTeco sí están implementados.
+
+---
+
 ## [2.11] — Instalador automático
 
 ### Añadido
@@ -290,6 +318,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[3.0]: #30--arquitectura-modular-y-soporte-multiprotocolo
 [2.11]: #211--instalador-automático
 [2.10]: #210--copias-de-seguridad-y-restauración
 [2.9]: #29--correcciones-de-seguridad-y-robustez
