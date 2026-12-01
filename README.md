@@ -1,6 +1,6 @@
 # Portal de Control de Accesos, Asistencia y Videovigilancia
 
-**Soporte Tecnológico Hhernandez** · Versión actual: **2.9** (ver [CHANGELOG.md](CHANGELOG.md))
+**Soporte Tecnológico Hhernandez** · Versión actual: **2.10** (ver [CHANGELOG.md](CHANGELOG.md))
 
 Portal web de un solo archivo (`index.php`) para administrar lectores biométricos Hikvision (probado con el modelo DS-K1T321MFWX), un DVR Hilook/Hikvision, el personal, los turnos, los reportes de asistencia y las cámaras en vivo y grabadas.
 
@@ -18,7 +18,7 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 | **Turnos** | Asignación manual y carga masiva desde plantilla de Excel (por mes) |
 | **Personal** | Personas, tarjetas y tags (varias por persona), huellas, rostros, código numérico, sedes |
 | **Velocidad** (solo administradores) | Test de velocidad de la conexión a internet **del servidor**, con historial |
-| **Configuración** | Base de datos, empresa, sedes y lectores, DVR y cámaras, usuarios, auditoría, carpeta de datos |
+| **Configuración** | Base de datos, empresa, sedes y lectores, DVR y cámaras, usuarios, auditoría, carpeta de datos y copias de seguridad (configuración + base de datos) |
 
 ---
 
@@ -55,6 +55,7 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 | `ruta_datos.php` | Junto a `index.php` (lo crea el sistema) | Guarda solo la **ruta** de la carpeta privada de datos |
 | `instalacion.php` | Junto a `index.php` (temporal) | Código de instalación de un solo uso; se borra al terminar |
 | `config.json`, `secret.key`, `logo.png`, `.htaccess` | **Carpeta privada de datos** | Configuración, clave de cifrado, logotipo |
+| `backups/` | **Carpeta privada de datos** | Copias automáticas previas a una restauración (conserva las 5 últimas) |
 
 > **Importante:** `config.json` y `secret.key` deben estar **fuera** de la carpeta pública del sitio. Sin `secret.key` no se pueden descifrar las claves de los lectores, DVR ni los códigos numéricos guardados.
 
@@ -338,6 +339,7 @@ La aplicación no guarda datos ni video sin conexión: sin red solo muestra un a
 - Consultas SQL preparadas, CSRF en todas las acciones que cambian datos (solo POST), cookie `HttpOnly`, `SameSite=Strict` y `Secure` tras proxy, y `session.use_strict_mode`.
 - Contraseñas con `password_hash`; claves de lectores, DVR y códigos numéricos cifradas con AES-256-GCM.
 - `config.json` se guarda de forma atómica y con bloqueo, para que dos cambios simultáneos no se pisen.
+- Las copias de seguridad solo las descarga y restaura un administrador, con su contraseña; el archivo incluye `secret.key` y debe guardarse cifrado.
 - Bloqueo tras 10 intentos fallidos por IP o 8 por usuario en 15 minutos.
 - Cierre de sesión a las 4 horas sin actividad (se mantiene viva mientras ves cámaras).
 - Cabeceras: CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `nosniff`, HSTS.
@@ -366,7 +368,16 @@ El portal guarda la huella de la clave pública y solo habla con un equipo que p
 
 ### 9.1 Copias de seguridad
 
-Respalda **juntos** y guarda las copias cifradas:
+**Desde el portal** (Configuración → **Copia de seguridad**):
+
+1. **Descargar copia**: pide la contraseña del administrador y descarga un archivo `.accbk` con `config.json`, `secret.key`, el logotipo y **toda la base de datos** (sedes, lectores, DVR, personas, tarjetas, huellas, turnos, marcaciones, auditoría, etc.).
+2. **Restaurar copia**: selecciona el `.accbk`, escribe la contraseña y confirma. Antes de reemplazar nada, el portal guarda una **copia automática** en la carpeta privada de datos (`backups/`, conserva las 5 últimas). Después reemplaza la configuración y las tablas, y recarga la sesión.
+
+> El archivo contiene **credenciales y datos personales** (incluida `secret.key`): guárdalo cifrado y no lo envíes por canales públicos. Solo lo pueden descargar o restaurar administradores, con su contraseña.
+>
+> La restauración necesita que el usuario de MySQL pueda `DROP`, `CREATE`, `ALTER` e `INSERT` sobre la base. Si la copia es grande, sube `upload_max_filesize` y `post_max_size` en PHP (y `client_max_body_size` en nginx).
+
+**Manual** (si prefieres hacerlo por fuera del portal): respalda **juntos** y guarda las copias cifradas:
 
 1. La **base de datos** (`mysqldump accesos > accesos.sql`).
 2. La **carpeta privada de datos** (`config.json`, `secret.key`, `logo.png`).
@@ -385,7 +396,9 @@ Sin `secret.key` no se pueden recuperar las claves cifradas.
 
 ### 9.3 Cambiar de servidor
 
-Copia `index.php`, `plantilla_turnos.xlsx`, la carpeta de datos y la base de datos. Crea `ruta_datos.php` (o define `CONTROL_DATA_DIR`) apuntando a la nueva ruta y ajusta los permisos.
+Instala `index.php` y `plantilla_turnos.xlsx` en el nuevo servidor, crea la carpeta de datos y `ruta_datos.php` (o define `CONTROL_DATA_DIR`), entra como administrador con la configuración actual y usa **Restaurar copia** con el `.accbk` del servidor anterior. La copia incluye la configuración de la base de datos, así que el nuevo servidor debe poder conectarse a ese MySQL; si cambias de base, ajusta los datos en Configuración antes o después de restaurar.
+
+También puedes hacerlo manualmente: copia `index.php`, `plantilla_turnos.xlsx`, la carpeta de datos y la base de datos, y ajusta `ruta_datos.php` y los permisos.
 
 ---
 

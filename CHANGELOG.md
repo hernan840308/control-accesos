@@ -10,6 +10,24 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [2.10] — Copias de seguridad y restauración
+
+### Añadido
+- **Copia de seguridad integrada** (Configuración → Copia de seguridad): descarga un archivo `.accbk` con `config.json`, `secret.key`, el logotipo y **todas las tablas** (sedes, lectores, DVR, personas, tarjetas, huellas, turnos, marcaciones, auditoría, etc.).
+- **Restauración** desde ese mismo archivo: valida la cabecera, la configuración, la clave de cifrado y cada fila; guarda una **copia automática previa** en la carpeta de datos (`backups/`, conserva las 5 últimas); reemplaza la configuración y las tablas y recarga la sesión.
+- La descarga y la restauración piden la **contraseña del administrador**, tienen límite de intentos y quedan en el registro de auditoría.
+- El archivo se genera por bloques (200 filas; 25 en personas y 50 en huellas) para no cargar toda la base en memoria ni superar `max_allowed_packet`.
+
+### Seguridad
+- Solo administradores; las acciones son POST con CSRF y la respuesta de descarga no se guarda en caché.
+- La restauración solo acepta tablas y columnas conocidas y valores escalares; no ejecuta SQL arbitrario del archivo.
+- El archivo contiene credenciales y datos personales: se recomienda guardarlo cifrado.
+
+### Documentación
+- README: copias integradas, restauración, copia previa y requisitos de `upload_max_filesize`/`post_max_size`.
+
+---
+
 ## [2.9] — Correcciones de seguridad y robustez
 
 ### Corregido
@@ -257,6 +275,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[2.10]: #210--copias-de-seguridad-y-restauración
 [2.9]: #29--correcciones-de-seguridad-y-robustez
 [2.8]: #28--aviso-cuando-no-se-puede-crear-el-código-de-instalación
 [2.7]: #27--permisos-por-usuario

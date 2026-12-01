@@ -6,6 +6,7 @@ secret.key
 logo.png
 ruta_datos.php
 instalacion.php
+backups/
 
 # Configuración local y secretos
 .env

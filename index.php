@@ -14,7 +14,7 @@ if($https)header('Strict-Transport-Security: max-age=31536000');
 header('X-Frame-Options: DENY');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');
 header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
-const VERSION='2.9'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
+const VERSION='2.10'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
 const PERMISOS=['live'=>'Tiempo real (marcaciones)','rep'=>'Reportes de asistencia','cal'=>'Calendario','cam'=>'Cámaras en vivo','rec'=>'Grabaciones (reproducir)','rec_dl'=>'Grabaciones (descargar)','turnos'=>'Turnos (ver)','turnos_edit'=>'Turnos (asignar, quitar e importar)','personal'=>'Personal (personas, tarjetas, huellas y rostros)'];
 const PERM_DEF=['live','rep','cal','cam','rec','rec_dl','turnos']; // permisos de los usuarios «consulta» anteriores a la 2.7
 const IDLE=14400; // cierre de sesión por inactividad (segundos)
@@ -25,7 +25,7 @@ function dd($reset=false){static $d=false;if($reset)$d=false;if($d!==false)retur
  $e=getenv('CONTROL_DATA_DIR');if($e&&is_dir($e))return $d=rtrim($e,'/\\');
  $f=__DIR__.'/ruta_datos.php';if(is_file($f)){$r=@include $f;if(is_string($r)&&is_dir($r))return $d=$r;}
  if(is_file(__DIR__.'/config.json')){ // instalación anterior: sigue funcionando; en Configuración puedes moverla
-  if(!is_file(__DIR__.'/.htaccess'))@file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key|lock|tmp)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n"); // mitigación en Apache; en nginx hay que bloquearlo en el servidor
+  if(!is_file(__DIR__.'/.htaccess'))@file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key|lock|tmp|accbk)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n"); // mitigación en Apache; en nginx hay que bloquearlo en el servidor
   return $d=__DIR__;}
  return $d=null;}
 function ruta_en_web($rp){$rp=realpath($rp)?:$rp;foreach(array_filter([realpath($_SERVER['DOCUMENT_ROOT']??'')?:null,realpath(__DIR__)?:null]) as $w)if($rp===$w||strpos($rp.DIRECTORY_SEPARATOR,$w.DIRECTORY_SEPARATOR)===0)return true;return false;}
@@ -53,7 +53,7 @@ function cfg_mut(callable $fn){ // leer-modificar-guardar config.json con bloque
  try{$c=cfg();if(!is_array($c))return false;$n=$fn($c);if(!is_array($n))return false;return csave($n)?$n:false;}
  finally{if($lk){@flock($lk,LOCK_UN);@fclose($lk);}}}
 function conn($c){return new PDO("mysql:host=$c[host];dbname=$c[name];charset=utf8mb4",$c['user'],$c['pass'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);}
-function db(){static $p;if(!$p){$c=cfg()['db']??null;if(!$c)throw new Exception('Base de datos no configurada: hazlo en Configuración.');$p=conn($c);}return $p;}
+function db($reset=false){static $p=null;if($reset){$p=null;return null;}if(!$p){$c=cfg()['db']??null;if(!$c)throw new Exception('Base de datos no configurada: hazlo en Configuración.');$p=conn($c);}return $p;}
 function q($s,$a=[]){$t=db()->prepare($s);$t->execute($a);return $t;}
 function aj($k,$d=''){return cfg()['aj'][$k]??$d;}
 function setaj($k,$v){return cfg_mut(function($c)use($k,$v){$c['aj'][$k]=$v;return $c;})!==false;}
@@ -102,7 +102,7 @@ function inst_exigir($c){$k='n:'.ip_cliente();if(count(lim_get($k))>=10)out(['er
  $t=inst_token();if($t===null)out(['error'=>'No se pudo crear el código de instalación: da permisos de escritura a la carpeta del sitio o define la variable de entorno CONTROL_SETUP_KEY.'],500);
  if(!hash_equals($t,(string)$c)){lim_add($k);out(['error'=>'Código de instalación incorrecto. Léelo en el archivo instalacion.php de la carpeta del sitio (o en la variable CONTROL_SETUP_KEY).'],403);}}
 
-function tablas(){
+function tablas($seed=true){
  foreach([
  "CREATE TABLE IF NOT EXISTS sedes(id INT AUTO_INCREMENT PRIMARY KEY,nombre VARCHAR(80) UNIQUE)",
  "CREATE TABLE IF NOT EXISTS dispositivos(id INT AUTO_INCREMENT PRIMARY KEY,sede_id INT,nombre VARCHAR(80),ip VARCHAR(120) DEFAULT '',usuario VARCHAR(60) DEFAULT 'admin',clave TEXT,INDEX(sede_id))",
@@ -118,11 +118,153 @@ function tablas(){
  "CREATE TABLE IF NOT EXISTS auditoria(id BIGINT AUTO_INCREMENT PRIMARY KEY,ts DATETIME,usuario VARCHAR(60),ip VARCHAR(45),accion VARCHAR(40),detalle VARCHAR(255),INDEX(ts))",
  "CREATE TABLE IF NOT EXISTS tarjetas(id INT AUTO_INCREMENT PRIMARY KEY,persona_id INT,numero VARCHAR(30),tecnologia VARCHAR(12) DEFAULT 'mifare',UNIQUE(numero),INDEX(persona_id))"
  ] as $s)db()->exec($s);
- if(!q("SELECT COUNT(*) FROM sedes")->fetchColumn())foreach(['Sede Norte','Sede Principal','Sede Administrativa','Sede Clínica Nueva Arenas'] as $n){
+ if($seed&&!q("SELECT COUNT(*) FROM sedes")->fetchColumn())foreach(['Sede Norte','Sede Principal','Sede Administrativa','Sede Clínica Nueva Arenas'] as $n){
   q("INSERT INTO sedes(nombre) VALUES(?)",[$n]);
   q("INSERT INTO dispositivos(sede_id,nombre,clave) VALUES(?,?,'')",[db()->lastInsertId(),'DS-K1T321MFWX · '.$n]);}
  foreach(["ALTER TABLE dispositivos ADD INDEX ix_sede(sede_id)","ALTER TABLE dispositivos DROP INDEX sede_id","ALTER TABLE dvrs ADD COLUMN puerto_rtsp INT DEFAULT 554","ALTER TABLE dvrs ADD COLUMN modo VARCHAR(8) DEFAULT 'rtsp'","ALTER TABLE personas ADD COLUMN tarjeta VARCHAR(30) DEFAULT ''","ALTER TABLE personas ADD COLUMN foto MEDIUMTEXT","ALTER TABLE personas ADD COLUMN activo TINYINT DEFAULT 1","ALTER TABLE dispositivos ADD COLUMN puerto INT DEFAULT 80","ALTER TABLE dispositivos ADD COLUMN puerto_sdk INT DEFAULT 8000","ALTER TABLE dispositivos ADD COLUMN ultimo_ok DATETIME NULL","ALTER TABLE dispositivos ADD COLUMN ultimo_error VARCHAR(200) NULL","ALTER TABLE personas ADD COLUMN pin TEXT NULL","ALTER TABLE dispositivos ADD COLUMN abre_puerta TINYINT DEFAULT 1","ALTER TABLE dispositivos ADD COLUMN https TINYINT DEFAULT 0","ALTER TABLE dispositivos ADD COLUMN cert_pin VARCHAR(80) NULL","ALTER TABLE dvrs ADD COLUMN https TINYINT DEFAULT 0","ALTER TABLE dvrs ADD COLUMN cert_pin VARCHAR(80) NULL"] as $m)try{db()->exec($m);}catch(Throwable $e){}
  try{db()->exec("INSERT IGNORE INTO tarjetas(persona_id,numero,tecnologia) SELECT id,tarjeta,'mifare' FROM personas WHERE tarjeta IS NOT NULL AND tarjeta<>''");}catch(Throwable $e){} // la tarjeta única anterior pasa a la nueva tabla
+}
+
+// ---- Copias de seguridad: configuración (config.json, secret.key, logo.png) + base de datos ----
+// El archivo es NDJSON: una cabecera con la configuración y luego bloques de 200 filas por tabla.
+// Contiene credenciales y datos personales: solo lo descarga un administrador y conviene guardarlo cifrado.
+function file_put_seguro($f,$data,$mode=0600){$t=$f.'.'.bin2hex(random_bytes(4)).'.tmp';if(@file_put_contents($t,$data,LOCK_EX)===false)return false;@chmod($t,$mode);
+ if(@rename($t,$f))return true;@unlink($t);$r=@file_put_contents($f,$data,LOCK_EX);@chmod($f,$mode);return $r!==false;}
+function backup_tablas(){return ['sedes','dispositivos','dvrs','camaras','personas','huellas','cola','turnos','persona_sede','marcaciones','speedtests','auditoria','tarjetas'];}
+function backup_generar($file,$allowNoDb=false){
+ $c=cfg();if(!is_array($c))throw new Aviso('La configuración no está disponible.');
+ $hasDb=!empty($c['db']);if(!$hasDb&&!$allowNoDb)throw new Aviso('Configura la base de datos antes de descargar una copia completa.');
+ $incluidas=[];
+ if($hasDb){try{$ex=[];foreach(db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $x)$ex[$x]=1;foreach(backup_tablas() as $t)if(isset($ex[$t]))$incluidas[]=$t;}catch(Throwable $e){if(!$allowNoDb)throw $e;$hasDb=false;$incluidas=[];}}
+ $d=dd();$sec=is_file("$d/secret.key")?base64_encode((string)file_get_contents("$d/secret.key")):null;
+ $logo=is_file("$d/logo.png")?base64_encode((string)file_get_contents("$d/logo.png")):null;
+ $h=@fopen($file,'wb');if(!$h)throw new Aviso('No se pudo crear el archivo de copia.');
+ $tx=false;
+ try{
+  $line=json_encode(['app'=>'control-accesos','formato'=>1,'version'=>VERSION,'fecha'=>date('c'),'con_db'=>$hasDb,'tablas'=>$incluidas,'config'=>$c,'secret'=>$sec,'logo'=>$logo],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+  if($line===false||fwrite($h,$line."\n")===false)throw new Aviso('No se pudo escribir la cabecera de la copia.');
+  if($hasDb){
+   try{db()->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');$tx=true;}catch(Throwable $e){} // foto consistente si el motor lo permite
+   foreach($incluidas as $t){
+    try{$cols=db()->query("SHOW COLUMNS FROM `$t`")->fetchAll(PDO::FETCH_COLUMN);}catch(Throwable $e){continue;}
+    if(!$cols)continue;
+    $pk=[];try{foreach(db()->query("SHOW KEYS FROM `$t` WHERE Key_name='PRIMARY'")->fetchAll(PDO::FETCH_ASSOC) as $kk)$pk[(int)$kk['Seq_in_index']]=$kk['Column_name'];}catch(Throwable $e){}
+    ksort($pk);$order=$pk?' ORDER BY `'.implode('`,`',$pk).'`':'';
+    $n=$t==='personas'?25:($t==='huellas'?50:200); // filas con fotos/huellas: bloques más pequeños
+    $first=true;
+    for($off=0;;$off+=$n){
+     $rows=q("SELECT * FROM `$t`$order LIMIT $n OFFSET $off")->fetchAll(PDO::FETCH_NUM);
+     if(!$rows){if($first){$line=json_encode(['tabla'=>$t,'columnas'=>$cols,'filas'=>[]],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);if($line===false||fwrite($h,$line."\n")===false)throw new Aviso('No se pudo escribir la tabla '.$t.'.');}break;}
+     $line=json_encode(['tabla'=>$t,'columnas'=>$cols,'filas'=>$rows],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+     if($line===false||fwrite($h,$line."\n")===false)throw new Aviso('No se pudo escribir la tabla '.$t.'.');
+     $first=false;
+     if(count($rows)<$n)break;
+    }
+   }
+   if($tx){db()->exec('COMMIT');$tx=false;}
+  }
+  if(fwrite($h,json_encode(['fin'=>true])."\n")===false)throw new Aviso('No se pudo cerrar la copia.');
+ }finally{if($tx)try{db()->exec('ROLLBACK');}catch(Throwable $e){}fclose($h);}
+ if(!is_file($file)||filesize($file)<20){@unlink($file);throw new Aviso('La copia quedó vacía.');}
+ @chmod($file,0600);
+}
+function backup_validar($path,&$head,&$stats){
+ $h=@fopen($path,'rb');if(!$h)throw new Aviso('No se pudo abrir la copia.');
+ $primera=true;$fin=false;$ln=0;$vistas=[];
+ try{
+  while(($line=fgets($h,67108864))!==false){$ln++;$line=trim($line);if($line==='')continue;
+   $j=json_decode($line,true);if(!is_array($j))throw new Aviso('La copia no es válida (línea '.$ln.').');
+   if($primera){$primera=false;
+    if(($j['app']??'')!=='control-accesos'||(int)($j['formato']??0)!==1)throw new Aviso('El archivo no es una copia de este portal.');
+    $conDb=!empty($j['con_db']);$tabs=is_array($j['tablas']??null)?$j['tablas']:[];
+    foreach($tabs as $tt)if(!in_array($tt,backup_tablas(),true))throw new Aviso('La copia contiene una tabla no permitida: '.$tt.'.');
+    if($conDb&&!$tabs)throw new Aviso('La copia no contiene la lista de tablas.');
+    $j['_con_db']=$conDb;$j['_tablas']=$tabs;
+    $c=$j['config']??null;
+    if(!is_array($c)||empty($c['usuarios']))throw new Aviso('La copia no contiene una configuración válida.');
+    if($conDb&&(!is_array($c['db']??null)||!isset($c['db']['host'],$c['db']['name'],$c['db']['user'])))throw new Aviso('La copia no contiene una configuración de base de datos válida.');
+    if(isset($c['db'])){
+     foreach(['host','name','user'] as $k)if(!is_string($c['db'][$k]??null)||$c['db'][$k]==='')throw new Aviso('La copia no contiene una configuración de base de datos válida.');
+     if(!isset($c['db']['pass'])||!is_string($c['db']['pass']))throw new Aviso('La copia contiene una clave de base de datos no válida.');
+    }
+    foreach($c['usuarios'] as $u)if(!is_array($u)||!is_string($u['usuario']??null)||$u['usuario']===''||!is_string($u['hash']??null)||$u['hash']==='')throw new Aviso('La copia contiene un usuario no válido.');
+    if(!array_filter($c['usuarios'],fn($u)=>($u['rol']??'')==='admin'))throw new Aviso('La copia no contiene ningún administrador.');
+    if(!empty($j['secret'])){$sk=base64_decode((string)$j['secret'],true);if($sk===false||strlen($sk)!==32)throw new Aviso('La clave de cifrado de la copia no es válida.');}
+    if(!empty($j['logo'])){$lg=base64_decode((string)$j['logo'],true);if($lg===false||substr($lg,0,8)!=="\x89PNG\r\n\x1a\n")throw new Aviso('El logotipo de la copia no es un PNG válido.');}
+    $head=$j;continue;}
+   if(!empty($j['fin'])){$fin=true;break;}
+   $t=(string)($j['tabla']??'');if(!in_array($t,backup_tablas(),true))throw new Aviso('La copia contiene una tabla no permitida: '.$t.'.');
+   if(empty($head['_con_db']))throw new Aviso('La copia es solo de configuración y no debería contener tablas.');
+   if(!in_array($t,$head['_tablas'],true))throw new Aviso('La copia contiene una tabla que no figura en su lista: '.$t.'.');
+   $vistas[$t]=1;
+   $cols=$j['columnas']??null;$filas=$j['filas']??null;
+   if(!is_array($cols)||!$cols||!is_array($filas))throw new Aviso('La copia está dañada en la tabla '.$t.'.');
+   foreach($cols as $col)if(!is_string($col)||!preg_match('/^[a-z0-9_]+$/',$col))throw new Aviso('La copia contiene una columna no válida en '.$t.'.');
+   foreach($filas as $fila){if(!is_array($fila)||count($fila)!==count($cols))throw new Aviso('La copia contiene una fila no válida en '.$t.'.');
+    foreach($fila as $v)if(is_array($v)||is_object($v))throw new Aviso('La copia contiene un valor no válido en '.$t.'.');}
+   $stats['filas']+=count($filas);$stats['tablas'][$t]=($stats['tablas'][$t]??0)+count($filas);
+  }
+  if($primera)throw new Aviso('El archivo está vacío.');
+  if(!$fin)throw new Aviso('La copia está incompleta (falta el cierre).');
+  if(!empty($head['_con_db']))foreach($head['_tablas'] as $tt)if(!isset($vistas[$tt]))throw new Aviso('La copia está incompleta: falta la tabla '.$tt.'.');
+  while(($line=fgets($h))!==false)if(trim($line)!=='')throw new Aviso('La copia tiene contenido después del cierre.');
+ }finally{fclose($h);}
+}
+function backup_aplicar($path,$head){
+ $dir=dd();$oldCfg=cfg();$oldSec=is_file("$dir/secret.key")?(string)file_get_contents("$dir/secret.key"):null;$oldLogo=is_file("$dir/logo.png")?(string)file_get_contents("$dir/logo.png"):null;
+ $rollback=function()use($dir,$oldCfg,$oldSec,$oldLogo){
+  if(is_array($oldCfg))csave($oldCfg);
+  if($oldSec!==null)file_put_seguro("$dir/secret.key",$oldSec,0600);else @unlink("$dir/secret.key");
+  if($oldLogo!==null)file_put_seguro("$dir/logo.png",$oldLogo,0644);else @unlink("$dir/logo.png");
+  db(true);
+ };
+ $h=null;$pdo=null;
+ try{
+  $cfg=$head['config'];$cfg['aj']=is_array($cfg['aj']??null)?$cfg['aj']:[];$cfg['aj']['schema']='9';
+  if(!csave($cfg))throw new Aviso('No se pudo guardar config.json.');
+  if(!empty($head['secret'])){if(!file_put_seguro("$dir/secret.key",base64_decode((string)$head['secret']),0600))throw new Aviso('No se pudo guardar secret.key.');}
+  if(array_key_exists('logo',$head)){if($head['logo']===null||$head['logo']===''){@unlink("$dir/logo.png");}elseif(!file_put_seguro("$dir/logo.png",base64_decode((string)$head['logo']),0644))throw new Aviso('No se pudo guardar el logotipo.');}
+  if(empty($head['_con_db'])){db(true);return 0;} // copia solo de configuración: no toca la base
+  db(true);db()->query('SELECT 1');
+  foreach(array_reverse(backup_tablas()) as $t)db()->exec("DROP TABLE IF EXISTS `$t`");
+  tablas(false);
+  $pdo=db();$pdo->beginTransaction();
+  $h=@fopen($path,'rb');if(!$h)throw new Aviso('No se pudo leer la copia.');
+  $primera=true;$total=0;$cacheCols=[];
+  while(($line=fgets($h,67108864))!==false){$line=trim($line);if($line==='')continue;$j=json_decode($line,true);if(!is_array($j))continue;
+   if($primera){$primera=false;continue;}
+   if(!empty($j['fin']))break;
+   $t=$j['tabla'];$cols=$j['columnas'];$rows=$j['filas'];
+   if(!isset($cacheCols[$t])){$cacheCols[$t]=[];foreach($pdo->query("SHOW COLUMNS FROM `$t`")->fetchAll(PDO::FETCH_ASSOC) as $rr)$cacheCols[$t][]=$rr['Field'];}
+   $real=$cacheCols[$t];
+   $use=[];foreach($cols as $i=>$col)if(in_array($col,$real,true))$use[$i]=$col;
+   if(!$use||!$rows)continue;
+   $ph=implode(',',array_fill(0,count($use),'?'));
+   $sql="INSERT INTO `$t` (`".implode('`,`',$use)."`) VALUES ".implode(',',array_fill(0,count($rows),'('.$ph.')'));
+   $vals=[];foreach($rows as $row)foreach(array_keys($use) as $i)$vals[]=$row[$i];
+   $pdo->prepare($sql)->execute($vals);$total+=count($rows);
+  }
+  fclose($h);$h=null;$pdo->commit();$pdo=null;
+  return $total;
+ }catch(Throwable $e){
+  if(is_resource($h))fclose($h);
+  try{if($pdo&&$pdo->inTransaction())$pdo->rollBack();}catch(Throwable $x){}
+  try{$rollback();}catch(Throwable $x){}
+  throw $e;
+ }
+}
+function backup_seguridad(){
+ $dir=dd().'/backups';if(!is_dir($dir)&&!@mkdir($dir,0700,true))throw new Aviso('No se pudo crear la carpeta de copias de seguridad.');
+ $f=$dir.'/backup-'.date('Ymd-His').'.accbk';try{backup_generar($f,true);}catch(Throwable $e){@unlink($f);throw $e;}
+ $fs=glob($dir.'/backup-*.accbk')?:[];sort($fs);while(count($fs)>5)@unlink(array_shift($fs));
+ return $f;
+}
+function clave_propia_ok($clave,$scope){
+ $u=(string)($_SESSION['u']??'');$k=$scope.':'.strtolower($u);
+ if(count(lim_get($k))>=5)return 'lim';
+ $c=cfg();$x=null;foreach(($c['usuarios']??[]) as $z)if(strcasecmp((string)($z['usuario']??''),$u)==0)$x=$z;
+ if(!$x||!password_verify((string)$clave,(string)($x['hash']??''))){lim_add($k);return false;}
+ lim_clr($k);return true;
 }
 
 // ---- Festivos Colombia (Ley Emiliani + Semana Santa) ----
@@ -510,7 +652,7 @@ if(empty(cfg()['usuarios'])&&($_GET['api']??'')=='setup'){ // primera ejecución
  if($u===''||strlen($i['apass']??'')<10)out(['error'=>'Indica usuario y una contraseña de 10+ caracteres'],400);
  $c=cfg()?:['aj'=>[]];$c['usuarios']=[['usuario'=>$u,'hash'=>password_hash($i['apass'],PASSWORD_DEFAULT),'rol'=>'admin']];
  if(csave($c)===false)out(['error'=>'No se puede escribir config.json: da permisos de escritura a la carpeta del sitio'],500);
- if(dd()===__DIR__&&!is_file(__DIR__.'/.htaccess'))file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key|lock|tmp)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n");@unlink(__DIR__.'/instalacion.php');out(['ok'=>1]);}
+ if(dd()===__DIR__&&!is_file(__DIR__.'/.htaccess'))file_put_contents(__DIR__.'/.htaccess',"<FilesMatch \"\\.(json|key|lock|tmp|accbk)$\">\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n</FilesMatch>\n");@unlink(__DIR__.'/instalacion.php');out(['ok'=>1]);}
 
 // ---- API autenticada ----
 if($a=$_GET['api']??null){
@@ -544,7 +686,7 @@ if($a=$_GET['api']??null){
  if($_SERVER['REQUEST_METHOD']=='POST'&&!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF']??''))out(['error'=>'csrf'],403);
  $adm=$_SESSION['rol']=='admin';
  if(!empty(cfg()['db'])&&aj('schema')!='9'){try{tablas();setaj('schema','9');}catch(Throwable $e){}} // actualiza las tablas tras una nueva versión
- if(in_array($a,['sync','personal','persona_guardar','persona_borrar','huella_capturar','diag','lector_importar','lectores_sync','cola_reintentar','turno_asignar','turno_borrar','turnos_importar','turnos_plantilla','ruta_mover','tarjeta_capturar','rostros_lote','rostro_capturar','auditoria','cert_confiar','speedtest','speedtest_hist','usuario_reset','usuario_permisos','cfg','db','ajustes','sede_save','sede_del','lector_save','lector_del','dvr_save','dvr_del','dvr_test','dvr_audio','cam_save','persona','usuario','logo'])&&!$adm&&!isset($nec[$a]))out(['error'=>'Solo administradores'],403);
+ if(in_array($a,['sync','personal','persona_guardar','persona_borrar','huella_capturar','diag','lector_importar','lectores_sync','cola_reintentar','turno_asignar','turno_borrar','turnos_importar','turnos_plantilla','ruta_mover','tarjeta_capturar','rostros_lote','rostro_capturar','auditoria','cert_confiar','speedtest','speedtest_hist','usuario_reset','usuario_permisos','cfg','db','ajustes','sede_save','sede_del','lector_save','lector_del','dvr_save','dvr_del','dvr_test','dvr_audio','cam_save','persona','usuario','logo','backup_descargar','backup_restaurar'])&&!$adm&&!isset($nec[$a]))out(['error'=>'Solo administradores'],403);
  if(in_array($a,['persona_guardar','persona_borrar','huella_capturar','rostro_capturar','rostros_lote','tarjeta_capturar','turno_asignar','turno_borrar','turnos_importar','ruta_mover','db','ajustes','sede_save','sede_del','lector_save','lector_del','lector_importar','lectores_sync','cola_reintentar','dvr_save','dvr_del','cam_save','persona','usuario','logo','rec_descargar','speedtest'])){
   $det=[];foreach(['codigo','id','usuario','rol','nombre','lector','persona','sede','dedo','canal'] as $k)if(isset($in[$k])&&is_scalar($in[$k]))$det[]=$k.'='.substr((string)$in[$k],0,40);
   if($a=='rec_descargar')$det=['cam='.(int)($_GET['id']??0),'ini='.substr((string)($_GET['ini']??''),0,19),'fin='.substr((string)($_GET['fin']??''),0,19)];
@@ -964,6 +1106,30 @@ if($a=$_GET['api']??null){
   if($res===false)out(['error'=>'No se pudo guardar la configuración'],500);
   $sv=0;foreach($res['usuarios'] as $x)if(strcasecmp($x['usuario'],(string)$_SESSION['u'])==0)$sv=(int)($x['sv']??0);
   lim_clr($ck);audit('clave_cambiada');$_SESSION['sv']=$sv;unset($_SESSION['cambiar']);session_regenerate_id(true);out(['ok'=>1]);
+ case 'backup_descargar':
+  $ok=clave_propia_ok($in['clave']??'','b');
+  if($ok==='lim')out(['error'=>'Demasiados intentos. Espera 15 minutos.'],429);
+  if(!$ok){audit('backup_clave_fallida');out(['error'=>'Contraseña incorrecta'],403);}
+  session_write_close();set_time_limit(0);ignore_user_abort(false);
+  $tmp=tempnam(sys_get_temp_dir(),'accbk_');if($tmp===false)throw new Exception('No se pudo crear el archivo temporal de la copia.');
+  register_shutdown_function(function()use($tmp){@unlink($tmp);});
+  backup_generar($tmp);$sz=(int)filesize($tmp);audit('backup_descargar','bytes='.$sz);
+  header('Content-Type: application/octet-stream');header('Content-Disposition: attachment; filename="control-accesos-'.date('Ymd-His').'.accbk"');header('Content-Length: '.$sz);header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');
+  while(ob_get_level())ob_end_clean();readfile($tmp);exit;
+ case 'backup_restaurar':
+  $ok=clave_propia_ok($_POST['clave']??'','r');
+  if($ok==='lim')out(['error'=>'Demasiados intentos. Espera 15 minutos.'],429);
+  if(!$ok){audit('backup_clave_fallida');out(['error'=>'Contraseña incorrecta'],403);}
+  session_write_close();set_time_limit(0);ignore_user_abort(true);
+  $f=$_FILES['f']??null;
+  if(!$f||($f['error']??1)!==UPLOAD_ERR_OK||!is_uploaded_file($f['tmp_name']))out(['error'=>'Selecciona una copia válida. Revisa upload_max_filesize y post_max_size del servidor.'],400);
+  if(($f['size']??0)>512*1024*1024)out(['error'=>'La copia supera 512 MB.'],400);
+  $head=null;$stats=['filas'=>0,'tablas'=>[]];
+  backup_validar($f['tmp_name'],$head,$stats);
+  $previa=backup_seguridad(); // copia de seguridad antes de tocar nada
+  try{$total=backup_aplicar($f['tmp_name'],$head);}catch(Throwable $e){throw new Aviso($e->getMessage().' Se guardó una copia previa en '.$previa);}
+  audit('backup_restaurado','filas='.$total.' archivo='.substr((string)($f['name']??''),0,80).' previa='.basename($previa));
+  out(['ok'=>1,'filas'=>$total,'tablas'=>count($stats['tablas']),'solo_config'=>empty($head['_con_db']),'previa'=>$previa]);
  case 'logo':$lf=$_FILES['f']??null;if(!$lf||($lf['error']??1)!==UPLOAD_ERR_OK||$lf['size']>=1e6)out(['error'=>'Sube un PNG de menos de 1 MB'],400);
   $gi=@getimagesize($lf['tmp_name']);if(!$gi||$gi[2]!==IMAGETYPE_PNG)out(['error'=>'El archivo no es un PNG válido'],400);
   if(!move_uploaded_file($lf['tmp_name'],dd().'/logo.png'))out(['error'=>'No se pudo guardar el logotipo: revisa los permisos de la carpeta de datos'],500);out(['ok'=>1]);
@@ -1072,8 +1238,11 @@ ${DV.map(d=>`<div style="border:1px solid var(--bd);border-radius:10px;padding:1
 <div class=row style="margin-top:8px">${CM.filter(c=>c.dvr_id==d.id).map(c=>`<span><label>Canal ${c.canal}</label><br><input value="${esc(c.nombre)}" onchange="act('cam_save',{id:${c.id},nombre:this.value})"></span>`).join('')}</div></div>`).join('')}</div>`:''}
  <div class=card><h3>Personas y sedes</h3><div class=w><table><tr><th>Persona<th>Todas${sd.map(s=>'<th>'+esc(s.nombre)).join('')}</tr>${(C.personas||[]).map(p=>{const ss=(p.sedes||'').split(',');return `<tr data-c="${esc(p.codigo)}"><td>${esc(p.nombre)} (${esc(p.codigo)})<td><input type=checkbox class=t ${p.todas==1?'checked':''} onchange=savP(this)>${sd.map(s=>`<td><input type=checkbox class=s value=${s.id} ${ss.includes(String(s.id))?'checked':''} onchange=savP(this)>`).join('')}</tr>`}).join('')}</table></div></div>
  <div class=card><div class=card-head><h3>Registro de auditoría</h3><button class="b g" onclick=verAud(this)>Ver los últimos 300 eventos</button></div><div id=aud></div></div>
+ <div class=card><h3>Copia de seguridad</h3><p style="font-size:12px;color:var(--muted)">Incluye <b>config.json</b>, <b>secret.key</b>, el logotipo y toda la base de datos. El archivo contiene credenciales y datos personales: guárdalo en un lugar seguro. La restauración reemplaza la configuración y la base de datos; antes se guarda una copia automática en la carpeta de datos.</p><div class=row><button class=b onclick=backupDescargar()>⬇ Descargar copia</button><input type=file id=bkf accept=".accbk,application/octet-stream"><button class="b g" onclick=backupRestaurar()>⬆ Restaurar copia</button></div><p style="font-size:11px;color:var(--muted)">Si el archivo es grande, sube <code>upload_max_filesize</code> y <code>post_max_size</code> en PHP.</p><p id=bkm class=bad></p></div>
  <div class=card><h3>Usuarios</h3><ul>${C.usuarios.map(u=>`<li>${esc(u.usuario)} · ${u.rol=='admin'?'Administrador':'Usuario con permisos'} ${u.cambiar?'<span class="badge badge-yellow">Debe cambiar la contraseña</span> ':''}${u.rol!='admin'?`<button class="b g" data-u="${esc(u.usuario)}" onclick=permEditar(this.dataset.u)>Permisos</button> `:''}${u.usuario!=S.u?`<button class="b g" data-u="${esc(u.usuario)}" onclick=resetClave(this.dataset.u)>Restablecer contraseña</button>`:''}`).join('')}</ul><div id=pe></div><div class=row><input id=nu placeholder=Usuario><input id=np2 type=password placeholder="Clave (10+)"><select id=nr><option value=consulta>Usuario con permisos<option value=admin>Administrador</select><button class=b onclick=addU()>Crear/actualizar</button></div></div>`}
 const saveDB=async()=>{try{await api('db',{host:dh.value,name:dn.value,user:du.value,pass:dp.value});alert('Conectado. Tablas creadas.');cfg()}catch(e){alert(e.message)}};
+async function backupDescargar(){const clave=prompt('Contraseña del administrador para descargar la copia:');if(clave===null)return;try{const r=await fetch('?api=backup_descargar',{method:'POST',headers:{'X-CSRF':CSRF,'Content-Type':'application/json'},body:JSON.stringify({clave})});if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||('HTTP '+r.status))}const b=await r.blob(),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='control-accesos-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.accbk';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000)}catch(e){$('#bkm').textContent=e.message}}
+async function backupRestaurar(){const f=$('#bkf').files[0];if(!f)return $('#bkm').textContent='Selecciona un archivo de copia';const clave=prompt('Contraseña del administrador para restaurar. Se reemplazarán la configuración y la base de datos:');if(clave===null)return;if(!confirm('¿Restaurar «'+f.name+'»? Se guardará una copia previa y después se reemplazarán la configuración y la base de datos.'))return;const fd=new FormData();fd.append('f',f);fd.append('clave',clave);$('#bkm').textContent='Restaurando…';try{const r=await fetch('?api=backup_restaurar',{method:'POST',headers:{'X-CSRF':CSRF},body:fd});let j={};try{j=await r.json()}catch(e){throw new Error('El servidor devolvió una respuesta no válida (HTTP '+r.status+'). Revisa el registro de errores de PHP.')}if(j.error)throw new Error(j.error);alert((j.solo_config?'Configuración restaurada (la copia no incluía base de datos).':'Restauración completada: '+j.filas+' filas en '+j.tablas+' tablas.')+'\nCopia previa: '+j.previa+'\n\nSe recargará la página; si la copia cambió tu usuario, vuelve a iniciar sesión.');location.reload()}catch(e){$('#bkm').textContent=e.message}}
 const act=async(a,o)=>{try{await api(a,o);cfg()}catch(e){alert(e.message)}};
 const addSede=()=>{const n=prompt('Nombre de la nueva sede');n&&act('sede_save',{nombre:n})};
 const saveSede=id=>act('sede_save',{id,nombre:$('#sn'+id).value});
