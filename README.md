@@ -1,6 +1,6 @@
 # Portal de Control de Accesos, Asistencia y Videovigilancia
 
-**Soporte Tecnológico Hhernandez** · Versión actual: **2.10** (ver [CHANGELOG.md](CHANGELOG.md))
+**Soporte Tecnológico Hhernandez** · Versión actual: **2.11** (ver [CHANGELOG.md](CHANGELOG.md))
 
 Portal web de un solo archivo (`index.php`) para administrar lectores biométricos Hikvision (probado con el modelo DS-K1T321MFWX), un DVR Hilook/Hikvision, el personal, los turnos, los reportes de asistencia y las cámaras en vivo y grabadas.
 
@@ -50,6 +50,7 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 
 | Archivo | Dónde | Para qué |
 |---|---|---|
+| `install.sh` | Repositorio | Instalador automático para Debian/Ubuntu, Fedora, RHEL, openSUSE, Arch y Alpine |
 | `index.php` | Carpeta del sitio | Todo el portal (servidor y pantallas) |
 | `plantilla_turnos.xlsx` | Junto a `index.php` | Plantilla de carga de turnos (incluida en el repositorio; si falta se entrega un CSV vacío) |
 | `ruta_datos.php` | Junto a `index.php` (lo crea el sistema) | Guarda solo la **ruta** de la carpeta privada de datos |
@@ -62,6 +63,58 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 ---
 
 ## 4. Instalación (primera vez)
+
+### 4.0 Instalación automática (recomendada)
+
+El repositorio incluye `install.sh`, que instala y configura todo en un servidor Linux limpio. Ejecútalo como root desde la carpeta del proyecto:
+
+```bash
+sudo bash install.sh
+```
+
+Detecta la distribución e instala **nginx, PHP-FPM 8+, MariaDB/MySQL, ffmpeg** y las extensiones PHP necesarias (`pdo_mysql`, `curl`, `openssl`, `mbstring`, `simplexml`, `zip`, `gd`). Después:
+
+1. Crea la carpeta web en `/var/www/control-accesos` y la carpeta privada en `/var/lib/control-accesos`.
+2. Copia `index.php` y `plantilla_turnos.xlsx`, y genera `ruta_datos.php`, `config.json`, `secret.key` y el administrador.
+3. Crea la base de datos y un usuario de MySQL con permisos mínimos.
+4. Configura PHP-FPM, nginx (límites de subida, video sin búfer, timeouts), SELinux y el cortafuegos.
+5. Muestra la URL, el usuario y una **contraseña inicial aleatoria**; el portal pedirá cambiarla al entrar.
+
+Distribuciones soportadas: **Debian/Ubuntu**, **Fedora**, **RHEL/Alma/Rocky/CentOS**, **openSUSE/SLES**, **Arch/Manjaro** y **Alpine**. En otras muestra los pasos manuales.
+
+> La instalación automática se probó de punta a punta en Debian/Ubuntu (PHP 8.3 + MariaDB + nginx). En Fedora/RHEL, openSUSE/SLES, Arch y Alpine usa los paquetes equivalentes de cada distribución; puede necesitar repositorios adicionales para `ffmpeg` (RPM Fusion o Packman) y avisa si no lo consigue.
+
+Opciones principales:
+
+| Opción | Para qué |
+|---|---|
+| `--domain DOMINIO` | Nombre del servidor en nginx; con `--email` intenta Let's Encrypt |
+| `--email CORREO` | Correo para Let's Encrypt |
+| `--admin-user`, `--admin-pass` | Usuario y contraseña inicial (si no se indica, se generan) |
+| `--empresa NOMBRE` | Nombre de la empresa en la configuración |
+| `--app-dir`, `--data-dir` | Cambiar las rutas por defecto |
+| `--db-name`, `--db-user`, `--db-pass` | Cambiar los datos de MySQL |
+| `--reset-admin` | Restablecer la contraseña del administrador existente |
+| `--no-firewall`, `--no-tls` | No abrir puertos / no intentar HTTPS |
+| `--creds-file RUTA` | Guardar las credenciales iniciales en un archivo `0600` |
+
+Ejemplos:
+
+```bash
+# Instalación normal, con HTTPS para un dominio que ya apunta al servidor
+sudo bash install.sh --domain accesos.example.com --email admin@example.com
+
+# Instalación en rutas y base de datos propias
+sudo bash install.sh --app-dir /srv/accesos --data-dir /srv/accesos-datos \
+  --db-name accesos --db-user accesos --empresa "Mi Empresa"
+
+# Recuperar el acceso si se perdió la contraseña del administrador
+sudo bash install.sh --reset-admin
+```
+
+Se puede volver a ejecutar sin perder nada: si existe `config.json`, conserva la configuración y la base de datos. La instalación manual de las secciones 4.1 a 4.4 sigue disponible para quien prefiera hacerlo paso a paso.
+
+> El instalador necesita conexión a internet para descargar paquetes. En Fedora/RHEL intenta instalar `ffmpeg` desde RPM Fusion; en openSUSE puede requerir el repositorio Packman. Si no lo consigue, avisa y el resto del portal funciona, pero el video RTSP no estará disponible hasta instalar `ffmpeg`.
 
 ### 4.1 Preparar el servidor
 

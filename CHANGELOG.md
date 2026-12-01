@@ -10,6 +10,21 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [2.11] — Instalador automático
+
+### Añadido
+- **`install.sh`**: instalación automática en Debian/Ubuntu, Fedora, RHEL/Alma/Rocky/CentOS, openSUSE/SLES, Arch/Manjaro y Alpine.
+- Instala **nginx, PHP-FPM 8+, MariaDB/MySQL, ffmpeg** y las extensiones PHP necesarias; crea la base de datos, el usuario de MySQL y el administrador con contraseña aleatoria.
+- Monta el portal en `/var/www/control-accesos` y los datos privados en `/var/lib/control-accesos` (rutas configurables), con permisos, `ruta_datos.php`, `config.json`, `secret.key` y `.htaccess`.
+- Configura nginx (subidas de 512 MB, video sin búfer, timeouts), PHP-FPM, SELinux y el cortafuegos; opcionalmente Let's Encrypt con `--domain` y `--email`.
+- Opciones `--app-dir`, `--data-dir`, `--admin-user`, `--admin-pass`, `--empresa`, `--db-name`, `--db-user`, `--db-pass`, `--reset-admin`, `--no-firewall`, `--no-tls` y `--creds-file`.
+- Se puede volver a ejecutar: conserva la configuración existente. En instalaciones nuevas, el portal obliga a cambiar la contraseña inicial al entrar.
+
+### Documentación
+- README: sección 4.0 con instalación automática, distribuciones, opciones y ejemplos.
+
+---
+
 ## [2.10] — Copias de seguridad y restauración
 
 ### Añadido
@@ -275,6 +290,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[2.11]: #211--instalador-automático
 [2.10]: #210--copias-de-seguridad-y-restauración
 [2.9]: #29--correcciones-de-seguridad-y-robustez
 [2.8]: #28--aviso-cuando-no-se-puede-crear-el-código-de-instalación
