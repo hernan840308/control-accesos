@@ -77,7 +77,8 @@ async function pollSync(){
  for(let i=0;i<600;i++){
   await new Promise(r=>setTimeout(r,3000));
   try{const s=await api('sync_status');
-   if(s.estado==='ok'){syncPoll=0;alert('Sincronización terminada: '+(s.nuevas||0)+' marcaciones nuevas.');if(document.getElementById('lt'))live();return;}
+   if(s.estado==='corriendo'&&typeof s.nuevas!=='undefined')document.title='Sincronizando… ('+(s.nuevas||0)+')';
+   if(s.estado==='ok'){syncPoll=0;document.title='Control de Accesos';alert('Sincronización terminada: '+(s.nuevas||0)+' marcaciones nuevas.');if(document.getElementById('lt'))live();return;}
    if(s.estado==='error'){syncPoll=0;alert('La sincronización falló: '+((s.errores||[]).join(' | ')||'error desconocido'));return;}
   }catch(e){syncPoll=0;return;}
  }
@@ -292,7 +293,7 @@ function pbResume(){if(!PB||!rpv.isConnected)return;const now=PB.base+(Date.now(
 async function imgDiag(i){if(i.dataset.dg)return;i.dataset.dg=1;i.alt='Sin señal / conexión perdida';setTimeout(()=>{i.dataset.dg=''},1500)}
 async function medir(){try{const r=await api('diag');alert('Carga del servidor (1 / 5 / 15 min): '+r.carga.join(' / ')+'\nNúcleos: '+r.nucleos+'\nProcesos ffmpeg activos: '+r.ffmpeg+' (usan '+r.cpu_ffmpeg+'% de CPU en total; 100% = un núcleo)\nEn directo debe haber aproximadamente un proceso ffmpeg por cámara abierta; si el número crece con el tiempo, hay procesos huérfanos o clientes reconectando.')}catch(e){alert(e.message)}}
 const alertCola=c=>{if(c&&c.fallidas)alert(c.fallidas+' envío(s) quedaron en cola (lector sin conexión o con error). Se reintentarán solos.')};
-async function recuperar(id){const d=prompt('Recuperar marcaciones del lector desde (AAAA-MM-DD):',new Date(Date.now()-7*864e5).toISOString().slice(0,10));if(!d)return;try{const r=await api('sync',{desde:d+'T00:00:00',lector:id});if(r.background){alert('Recuperación iniciada en segundo plano. Puedes seguir usando las demás tarjetas.');pollSync();}else alert((r.nuevas||0)+' marcaciones recuperadas'+((r.errores&&r.errores.length)?' | '+r.errores.join(' | '):''));}catch(e){alert(e.message)}}
+async function recuperar(id){const d=prompt('Recuperar marcaciones del lector desde (AAAA-MM-DD):',new Date(Date.now()-1*864e5).toISOString().slice(0,10));if(!d)return;try{const r=await api('sync',{desde:d+'T00:00:00',lector:id});if(r.background){alert('Recuperación iniciada en segundo plano. Puedes seguir usando las demás tarjetas.');pollSync();}else alert((r.nuevas||0)+' marcaciones recuperadas'+((r.errores&&r.errores.length)?' | '+r.errores.join(' | '):''));}catch(e){alert(e.message)}}
 async function personal(){const P=await api('personal'),sd=P.sedes;window.PD=P;
  v.innerHTML=`<div class=card><div class=card-head><h3>Personas, huellas, rostros y tarjetas RFID</h3><div class=row><button class=b onclick=pForm({todas:${S.rol=='admin'?1:0}})>＋ Nueva persona</button><button class="b g" onclick=pImportar()>⇩ Importar desde lector</button><button class="b g" onclick=pRostros()>🖼 Rostros desde imágenes</button>${S.rol=='admin'?'<button class="b g" onclick=pSync(this)>⟳ Sincronizar con lectores</button>':''}</div></div>
  <p style="color:var(--muted);font-size:12px">Los cambios se envían a los lectores de las sedes asignadas. Si un lector no responde, quedan en cola y se reenvían solos al recuperar la conexión. Pendientes: <b>${P.cola.length}</b></p>

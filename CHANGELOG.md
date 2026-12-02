@@ -10,6 +10,22 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [3.0.4] — Sincronización ligera y con progreso
+
+### Cambiado
+- La sincronización automática (`live`) mira solo las **últimas 24 horas** si no hay marcaciones, en vez de 30 días. El lector puede tener decenas de miles de eventos (18.250 en la prueba real) y la primera pasada tardaba demasiado.
+- «Recuperar marcaciones» propone **ayer** por defecto; el usuario puede escribir una fecha anterior y el proceso continúa en segundo plano.
+- El estado de sincronización muestra las **marcaciones nuevas** mientras avanza (y el título de la página indica «Sincronizando…»).
+
+### Corregido
+- Las peticiones POST a lectores Hikvision usan `CURLOPT_POST` en lugar de `CURLOPT_CUSTOMREQUEST`, evitando respuestas 404 en algunos equipos.
+- La sincronización en segundo plano ya no compite con la automática: solo se ejecuta un proceso a la vez.
+
+### Documentación
+- README: versión 3.0.4.
+
+---
+
 ## [3.0.3] — Sincronización en segundo plano
 
 ### Corregido
@@ -352,6 +368,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[3.0.4]: #304--sincronización-ligera-y-con-progreso
 [3.0.3]: #303--sincronización-en-segundo-plano
 [3.0.2]: #302--sesiones-de-4-horas
 [3.0.1]: #301--ajuste-de-la-prueba-rtsp

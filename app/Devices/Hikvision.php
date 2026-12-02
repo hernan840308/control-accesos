@@ -68,7 +68,8 @@ function hikvision_snapshot($d,$n){$h=curl_init(url_base($d)."/ISAPI/Streaming/c
  curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>8,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>$d['usuario'].':'.dec($d['clave'])]+tls_o($d));
  $b=curl_exec($h);$c=curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);return [$c,(string)$b];}
 function req($host,$port,$u,$p,$m,$path,$body=null,$ct='application/json',$to=15,$d=null){$h=curl_init($d?url_base($d).$path:"http://$host:$port$path");
- $o=[CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>$to,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>"$u:$p",CURLOPT_CUSTOMREQUEST=>$m]+($d?tls_o($d):[]);
+ $o=[CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>$to,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>"$u:$p"]+($d?tls_o($d):[]);
+ if($m==='POST')$o[CURLOPT_POST]=1;else $o[CURLOPT_CUSTOMREQUEST]=$m; // Hikvision devuelve 404 si POST va como CUSTOMREQUEST
  if($body!==null){$o[CURLOPT_POSTFIELDS]=$body;$o[CURLOPT_HTTPHEADER]=["Content-Type: $ct"];}curl_setopt_array($h,$o);$b=(string)curl_exec($h);$c=curl_getinfo($h,CURLINFO_HTTP_CODE);$en=curl_errno($h);curl_close($h);
  if($en==90)throw new Aviso('El certificado HTTPS del equipo cambió (¿lo reemplazaron, o es otro equipo?). Revísalo y vuelve a pulsar «Confiar en el certificado».');
  return [$c,$b];}
@@ -143,7 +144,7 @@ function sync_run($desde=null,$solo=0){$n=0;$err=[];
    continue;
   }
   $t=q("SELECT MAX(ts) FROM marcaciones WHERE dispositivo_id=?",[$d['id']])->fetchColumn();
-  $ini=date('c',$desde?strtotime($desde):($t?strtotime($t)-60:strtotime('-30 days')));$pos=0;$bad=0;
+  $ini=date('c',$desde?strtotime($desde):($t?strtotime($t)-60:strtotime('-1 day')));$pos=0;$bad=0;
   try{$tlo=tls_o($d);}catch(Throwable $e){$err[]="$d[nombre]: ".$e->getMessage();q("UPDATE dispositivos SET ultimo_error=? WHERE id=?",[substr($e->getMessage(),0,190),$d['id']]);continue;}
   do{$ch=curl_init(url_base($d)."/ISAPI/AccessControl/AcsEvent?format=json");
    curl_setopt_array($ch,[CURLOPT_POST=>1,CURLOPT_RETURNTRANSFER=>1,CURLOPT_TIMEOUT=>15,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPAUTH=>hauth(),CURLOPT_USERPWD=>$d['usuario'].':'.dec($d['clave']),CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
@@ -155,6 +156,7 @@ function sync_run($desde=null,$solo=0){$n=0;$err=[];
     $n+=q("INSERT IGNORE INTO marcaciones(dispositivo_id,serial,persona_codigo,nombre,ts) VALUES(?,?,?,?,?)",[$d['id'],$e['serialNo'],$e['employeeNoString'],$nm,date('Y-m-d H:i:s',strtotime($e['time']))])->rowCount();
     q("INSERT IGNORE INTO personas(codigo,nombre) VALUES(?,?)",[$e['employeeNoString'],$nm]);}
    $pos+=count($l);
+   if(defined('SYNC_JOB'))sync_job_progress($n,$err);
   }while(count($l)==30&&($r['AcsEvent']['responseStatusStrg']??'')=='MORE');
   if(!$bad)q("UPDATE dispositivos SET ultimo_ok=NOW(),ultimo_error=NULL WHERE id=?",[$d['id']]);}
  setaj('last_sync',time());$cq=procesar_cola();return ['nuevas'=>$n,'errores'=>$err,'cola'=>$cq];}

@@ -2,6 +2,7 @@
 // Proceso CLI de sincronización. Lo lanza SyncJob.php en segundo plano.
 // Uso: php sync_reader.php [lector_id] [desde ISO]
 define('CLI_JOB',1);
+define('SYNC_JOB',1);
 require dirname(__DIR__).'/bootstrap.php';
 set_time_limit(0);
 ignore_user_abort(true);

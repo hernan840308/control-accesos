@@ -18,6 +18,17 @@ function sync_job_state(){
   return $j;
 }
 
+function sync_job_progress($nuevas,$errores=[]){
+  if(!defined('SYNC_JOB'))return;
+  $f=sync_job_file();
+  $j=json_decode((string)@file_get_contents($f),true);
+  if(!is_array($j)||($j['estado']??'')!=='corriendo')return;
+  $j['nuevas']=(int)$nuevas;
+  $j['errores']=is_array($errores)?array_slice($errores,0,20):[];
+  $j['actualizado']=date('c');
+  @file_put_contents($f,json_encode($j,JSON_UNESCAPED_UNICODE),LOCK_EX);
+}
+
 function sync_job_start($desde=null,$lector=0){
   $lock=@fopen(dd().'/sync_job.lock','c');
   if($lock)@flock($lock,LOCK_EX);
