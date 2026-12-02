@@ -71,7 +71,19 @@ let timer;function tab(t){clearInterval(timer);clearInterval(window.hb);$('#topT
 const ini=n=>String(n||'?').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase(),pv=(n,c)=>`<div class=person><div class=person-avatar>${esc(ini(n))}</div><div><strong>${esc(n)}</strong><span>ID ${esc(c)}</span></div></div>`;
 async function live(){v.innerHTML=`<div class=stats id=st></div><div class=card><div class=card-head><h3>Últimas marcaciones</h3>${S.rol=='admin'?'<button class=b onclick=doSync(this)>⟳ Sincronizar</button>':''}</div><div class=w><table id=lt></table></div></div>`;
  const f=async()=>{let r;try{r=await api('live')}catch(e){return lt.innerHTML='<tr><td class=bad>'+esc(e.message)}lt.innerHTML='<tr><th>Hora<th>Persona<th>Sede<th>Acceso</tr>'+r.map(x=>`<tr><td>${x.ts}<td>${pv(x.n,x.c)}<td>${esc(x.sede)}<td><span class="badge ${x.ok==1?'badge-green':'badge-red'}">${x.ok==1?'Autorizado':'Sin permiso en esta sede'}</span></tr>`).join('');const a=r.filter(x=>x.ok==1).length;st.innerHTML=[['MARCACIONES RECIENTES',r.length,'Últimas 40','🕘'],['PERSONAS DISTINTAS',new Set(r.map(x=>x.c)).size,'En esas marcaciones','👥'],['AUTORIZADAS',a,'Con permiso en la sede','✅'],['SIN PERMISO',r.length-a,'Revisar asignación de sedes','⛔']].map(s=>`<div class="card stat"><div class=stat-label>${s[0]}</div><div class=stat-value>${s[1]}</div><div class=stat-foot>${s[2]}</div><div class=stat-icon>${s[3]}</div></div>`).join('')};f();timer=setInterval(f,10000)}
-async function doSync(b){b.disabled=1;try{const r=await api('sync',{});alert(r.nuevas+' marcaciones nuevas'+(r.errores.length?'\nErrores:\n'+r.errores.join('\n'):''))}catch(e){alert(e.message)}b.disabled=0}
+let syncPoll=0;
+async function pollSync(){
+ if(syncPoll)return;syncPoll=1;
+ for(let i=0;i<600;i++){
+  await new Promise(r=>setTimeout(r,3000));
+  try{const s=await api('sync_status');
+   if(s.estado==='ok'){syncPoll=0;alert('Sincronización terminada: '+(s.nuevas||0)+' marcaciones nuevas.');if(document.getElementById('lt'))live();return;}
+   if(s.estado==='error'){syncPoll=0;alert('La sincronización falló: '+((s.errores||[]).join(' | ')||'error desconocido'));return;}
+  }catch(e){syncPoll=0;return;}
+ }
+ syncPoll=0;alert('La sincronización sigue en curso. Puedes seguir usando el portal; revisa el estado más tarde.');
+}
+async function doSync(b){b.disabled=1;try{const r=await api('sync',{});if(r.background){alert('Sincronización iniciada en segundo plano. Puedes seguir usando las demás tarjetas.');pollSync();}else alert((r.nuevas||0)+' marcaciones nuevas'+((r.errores&&r.errores.length)?' | '+r.errores.join(' | '):''));}catch(e){alert(e.message)}b.disabled=0}
 let RP;async function rep(){const h=new Date().toISOString().slice(0,10),d=h.slice(0,8)+'01';
  const sd=await fetch('?api=me');v.innerHTML=`<div class="card np"><div class=row><label>Desde<br><input type=date id=d value=${d}></label><label>Hasta<br><input type=date id=h value=${h}></label><button class=b onclick=runRep()>Ver</button><button class=b onclick=xl()>Excel</button><button class=b onclick=print()>PDF</button><button class="b g" onclick=gpt()>Copiar para ChatGPT</button></div></div><div id=rr></div>`;runRep()}
 async function runRep(){try{RP=await api('informe',null,`&d=${d.value}&h=${h.value}`)}catch(e){return rr.innerHTML='<div class="card bad">'+esc(e.message)+'</div>'}const c=k=>k=='Completo'?'badge-green':k=='Ausente'?'badge-red':'badge-yellow';
@@ -280,7 +292,7 @@ function pbResume(){if(!PB||!rpv.isConnected)return;const now=PB.base+(Date.now(
 async function imgDiag(i){if(i.dataset.dg)return;i.dataset.dg=1;i.alt='Sin señal / conexión perdida';setTimeout(()=>{i.dataset.dg=''},1500)}
 async function medir(){try{const r=await api('diag');alert('Carga del servidor (1 / 5 / 15 min): '+r.carga.join(' / ')+'\nNúcleos: '+r.nucleos+'\nProcesos ffmpeg activos: '+r.ffmpeg+' (usan '+r.cpu_ffmpeg+'% de CPU en total; 100% = un núcleo)\nEn directo debe haber aproximadamente un proceso ffmpeg por cámara abierta; si el número crece con el tiempo, hay procesos huérfanos o clientes reconectando.')}catch(e){alert(e.message)}}
 const alertCola=c=>{if(c&&c.fallidas)alert(c.fallidas+' envío(s) quedaron en cola (lector sin conexión o con error). Se reintentarán solos.')};
-async function recuperar(id){const d=prompt('Recuperar marcaciones del lector desde (AAAA-MM-DD):',new Date(Date.now()-7*864e5).toISOString().slice(0,10));if(!d)return;try{const r=await api('sync',{desde:d+'T00:00:00',lector:id});alert(r.nuevas+' marcaciones recuperadas'+(r.errores.length?'\n'+r.errores.join('\n'):''));cfg()}catch(e){alert(e.message)}}
+async function recuperar(id){const d=prompt('Recuperar marcaciones del lector desde (AAAA-MM-DD):',new Date(Date.now()-7*864e5).toISOString().slice(0,10));if(!d)return;try{const r=await api('sync',{desde:d+'T00:00:00',lector:id});if(r.background){alert('Recuperación iniciada en segundo plano. Puedes seguir usando las demás tarjetas.');pollSync();}else alert((r.nuevas||0)+' marcaciones recuperadas'+((r.errores&&r.errores.length)?' | '+r.errores.join(' | '):''));}catch(e){alert(e.message)}}
 async function personal(){const P=await api('personal'),sd=P.sedes;window.PD=P;
  v.innerHTML=`<div class=card><div class=card-head><h3>Personas, huellas, rostros y tarjetas RFID</h3><div class=row><button class=b onclick=pForm({todas:${S.rol=='admin'?1:0}})>＋ Nueva persona</button><button class="b g" onclick=pImportar()>⇩ Importar desde lector</button><button class="b g" onclick=pRostros()>🖼 Rostros desde imágenes</button>${S.rol=='admin'?'<button class="b g" onclick=pSync(this)>⟳ Sincronizar con lectores</button>':''}</div></div>
  <p style="color:var(--muted);font-size:12px">Los cambios se envían a los lectores de las sedes asignadas. Si un lector no responde, quedan en cola y se reenvían solos al recuperar la conexión. Pendientes: <b>${P.cola.length}</b></p>

@@ -10,6 +10,19 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [3.0.3] — Sincronización en segundo plano
+
+### Corregido
+- **«Recuperar marcaciones» ya no bloquea el portal**: inicia un proceso CLI en segundo plano (`app/Jobs/sync_reader.php`), guarda el estado en `sync_job.json` y la interfaz consulta `?api=sync_status` sin esperar.
+- Se libera el bloqueo de sesión (`session_write_close`) en `live`, `sync`, `sync_status`, video, descargas, velocidad y audio, por lo que las demás tarjetas y la recarga responden mientras se sincroniza.
+- Solo puede ejecutarse una sincronización a la vez; `live` la lanza en segundo plano y no espera.
+- El estado muestra si está en curso, terminó o falló, con las marcaciones nuevas y los errores.
+
+### Documentación
+- README: organización explícita en tres niveles (entrada/presentación, lógica por tarjeta y datos/infraestructura), con `app/Jobs`.
+
+---
+
 ## [3.0.2] — Sesiones de 4 horas
 
 ### Corregido
@@ -339,6 +352,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[3.0.3]: #303--sincronización-en-segundo-plano
 [3.0.2]: #302--sesiones-de-4-horas
 [3.0.1]: #301--ajuste-de-la-prueba-rtsp
 [3.0]: #30--arquitectura-modular-y-soporte-multiprotocolo

@@ -4,6 +4,7 @@
 // Audio integrado: directo y grabaciones salen como UN solo flujo MP4 fragmentado (H.264 + AAC) para la etiqueta <video>. Requiere ffmpeg y el DVR en modo RTSP.
 date_default_timezone_set('America/Bogota');
 @ini_set('display_errors','0');@ini_set('log_errors','1'); // los errores de PHP van al registro del servidor, nunca al navegador
+if(!defined('CLI_JOB')){
 // HTTPS real: directo o detrás de un proxy/túnel (Cloudflare envía X-Forwarded-Proto y CF-Visitor)
 $https=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')||strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https'||stripos($_SERVER['HTTP_CF_VISITOR']??'','"https"')!==false;
 @ini_set('session.gc_maxlifetime','14400');
@@ -14,7 +15,8 @@ if($https)header('Strict-Transport-Security: max-age=31536000');
 header('X-Frame-Options: DENY');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');
 header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
-const VERSION='3.0.2'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
+}
+const VERSION='3.0.3'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
 const PERMISOS=['live'=>'Tiempo real (marcaciones)','rep'=>'Reportes de asistencia','cal'=>'Calendario','cam'=>'Cámaras en vivo','rec'=>'Grabaciones (reproducir)','rec_dl'=>'Grabaciones (descargar)','turnos'=>'Turnos (ver)','turnos_edit'=>'Turnos (asignar, quitar e importar)','personal'=>'Personal (personas, tarjetas, huellas y rostros)'];
 const PERM_DEF=['live','rep','cal','cam','rec','rec_dl','turnos']; // permisos de los usuarios «consulta» anteriores a la 2.7
 const IDLE=14400; // cierre de sesión por inactividad (segundos)
@@ -27,6 +29,7 @@ require __DIR__.'/Support/Config.php';
 require __DIR__.'/Support/Database.php';
 require __DIR__.'/Support/Permissions.php';
 require __DIR__.'/Support/Security.php';
+require __DIR__.'/Support/SyncJob.php';
 require __DIR__.'/Support/Backup.php';
 require __DIR__.'/Support/Calendar.php';
 require __DIR__.'/Support/Reports.php';

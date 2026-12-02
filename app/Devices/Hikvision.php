@@ -129,7 +129,13 @@ function procesar_cola(){$ok=0;$er=0;$caido=[];
   catch(Throwable $e){$er++;$m=substr($e->getMessage(),0,190);
    if(strpos($m,'SIN_CONEXION')===0){$caido[$c['dispositivo_id']]=1;q("UPDATE cola SET error=? WHERE id=?",[$m,$c['id']]);}else q("UPDATE cola SET intentos=intentos+1,error=? WHERE id=?",[$m,$c['id']]);}}
  return ['enviadas'=>$ok,'fallidas'=>$er];}
-function sync($desde=null,$solo=0){$n=0;$err=[];
+function sync($desde=null,$solo=0){
+  $lk=cupo('sync',1);
+  if(!$lk)return ['nuevas'=>0,'errores'=>['Ya hay una sincronización en curso.'],'ocupado'=>true];
+  try{return sync_run($desde,$solo);}
+  finally{@flock($lk,LOCK_UN);@fclose($lk);}
+}
+function sync_run($desde=null,$solo=0){$n=0;$err=[];
  foreach(q("SELECT * FROM dispositivos WHERE ip<>''".($solo?" AND id=".(int)$solo:""))->fetchAll() as $d){
   if(device_driver('lectores',$d)!=='hikvision'){
    try{$r=driver_reader_sync($d,$desde);$n+=(int)($r['nuevas']??0);foreach(($r['errores']??[]) as $e)$err[]=$e;q("UPDATE dispositivos SET ultimo_ok=NOW(),ultimo_error=NULL WHERE id=?",[$d['id']]);}

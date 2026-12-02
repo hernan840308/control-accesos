@@ -27,7 +27,7 @@ if($a=$_GET['api']??null){
   'personal'=>['personal'],'persona_guardar'=>['personal'],'persona_borrar'=>['personal'],'huella_capturar'=>['personal'],'rostro_capturar'=>['personal'],'rostros_lote'=>['personal'],'tarjeta_capturar'=>['personal'],'lector_importar'=>['personal']]; // sincronizar todo y reintentar la cola son solo para administradores
  if($a=='stream')$nec['stream']=!empty($_GET['ini'])?['rec','rec_dl']:['cam'];
  if(isset($nec[$a])&&!$GLOBALS['PERM']['adm']&&!array_intersect($nec[$a],$GLOBALS['PERM']['p']))out(['error'=>'No tienes permiso para esta sección'],403);
- $GETOK=['me','live','festivos','informe','cfg','turnos','cams','snap','stream','av_live','av_play','rec_descargar','logoimg','turnos_plantilla','diag','personal','auditoria','speedtest_hist'];
+ $GETOK=['me','live','festivos','informe','cfg','turnos','cams','snap','stream','av_live','av_play','rec_descargar','logoimg','turnos_plantilla','diag','personal','auditoria','speedtest_hist','sync_status'];
  if($_SERVER['REQUEST_METHOD']!='POST'&&!in_array($a,$GETOK))out(['error'=>'Método no permitido: esta acción solo acepta POST'],405); // las acciones que cambian datos nunca se ejecutan por GET
  if($_SERVER['REQUEST_METHOD']=='POST'&&!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF']??''))out(['error'=>'csrf'],403);
  $adm=$_SESSION['rol']=='admin';
@@ -37,6 +37,7 @@ if($a=$_GET['api']??null){
   $det=[];foreach(['codigo','id','usuario','rol','nombre','lector','persona','sede','dedo','canal'] as $k)if(isset($in[$k])&&is_scalar($in[$k]))$det[]=$k.'='.substr((string)$in[$k],0,40);
   if($a=='rec_descargar')$det=['cam='.(int)($_GET['id']??0),'ini='.substr((string)($_GET['ini']??''),0,19),'fin='.substr((string)($_GET['fin']??''),0,19)];
   audit($a,implode(' ',$det));}
+  if(in_array($a,['sync','live','sync_status','stream','av_live','av_play','rec_descargar','speedtest','dvr_audio'],true))@session_write_close(); // no retener el bloqueo de sesión en operaciones largas
   api_dispatch($a,$in,$adm);
 }catch(Throwable $e){error_log('[accesos] '.($a??'').': '.$e->getMessage());
  if($e instanceof Aviso)out(['error'=>$e->getMessage()],400);

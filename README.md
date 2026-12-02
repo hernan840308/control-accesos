@@ -1,6 +1,6 @@
 # Portal de Control de Accesos, Asistencia y Videovigilancia
 
-**Soporte Tecnológico Hhernandez** · Versión actual: **3.0.2** (ver [CHANGELOG.md](CHANGELOG.md))
+**Soporte Tecnológico Hhernandez** · Versión actual: **3.0.3** (ver [CHANGELOG.md](CHANGELOG.md))
 
 Portal web de un solo archivo (`index.php`) para administrar lectores biométricos Hikvision (probado con el modelo DS-K1T321MFWX), un DVR Hilook/Hikvision, el personal, los turnos, los reportes de asistencia y las cámaras en vivo y grabadas.
 
@@ -65,21 +65,39 @@ Portal web de un solo archivo (`index.php`) para administrar lectores biométric
 
 ---
 
-### 3.1 Código modular
+### 3.1 Código modular y tres niveles
 
-`index.php` es un **front controller** pequeño. El resto está en `app/`:
+`index.php` es un **front controller** de pocas líneas. La aplicación está separada en **tres niveles**:
+
+1. **Entrada y presentación**
+   - `index.php`: arranque y orden de carga.
+   - `app/Http/`: rutas públicas, API, PUSH de ZKTeco, autenticación/CSRF y despachador.
+   - `app/Views/`: interfaz HTML/JS.
+
+2. **Lógica por tarjeta o módulo**
+   - `app/Modules/Auth.php`, `Live.php`, `People.php`, `Shifts.php`, `Media.php`, `Settings.php`, `Backup.php`.
+   - Cada archivo atiende solo los endpoints de su tarjeta. La API conserva las rutas `?api=...`.
+   - `app/Services/` (test de velocidad) y `app/Devices/` (registro y drivers de marcas).
+
+3. **Datos e infraestructura**
+   - `app/Support/Database.php`: conexión PDO y creación/migración de tablas.
+   - `app/Support/Config.php`: `config.json`, `secret.key`, cifrado y carpeta de datos.
+   - `app/Support/Security.php`, `Permissions.php`, `Backup.php`, `Reports.php`, `Import.php`, `SyncJob.php`.
+   - `app/Jobs/sync_reader.php`: proceso CLI de sincronización en segundo plano.
 
 ```text
 app/
-  bootstrap.php          arranque, sesión, cabeceras y constantes
-  Support/               configuración, base de datos, permisos, seguridad, copias, reportes, importación
-  Http/                  rutas públicas, API, PUSH de ZKTeco y despachador
-  Devices/               Registry.php (marcas y campos) y Drivers.php (Hikvision, Dahua, ZKTeco, ONVIF)
-  Modules/               Auth, Live, People, Shifts, Media, Settings y Backup
-  Views/                 interfaz HTML/JS
+  bootstrap.php
+  Http/          API, rutas públicas, PUSH ZKTeco, router
+  Modules/       una lógica por tarjeta
+  Devices/       marcas, campos y drivers de red
+  Services/      servicios de apoyo (velocidad)
+  Support/       configuración, base de datos, seguridad, copias, sincronización
+  Jobs/          procesos CLI (sincronización)
+  Views/         interfaz
 ```
 
-Cada módulo de `Modules/` atiende sus propios endpoints y la API conserva las mismas rutas `?api=...`. Para añadir una marca se declara en `app/Devices/Registry.php` y su driver de red en `app/Devices/Drivers.php`; el formulario de Configuración se genera solo.
+Para añadir una marca se declara en `app/Devices/Registry.php` y su driver en `app/Devices/Drivers.php`; el formulario de Configuración se genera solo. Para añadir una tarjeta se crea un archivo en `app/Modules/` y se registra su función en `app/Http/Router.php`.
 
 ## 4. Instalación (primera vez)
 
