@@ -44,16 +44,16 @@ function sync_job_start($desde=null,$lector=0){
     $j=['estado'=>'corriendo','pid'=>0,'inicio'=>date('c'),'desde'=>$desde,'lector'=>(int)$lector,'nuevas'=>0,'errores'=>[]];
     @file_put_contents(sync_job_file(),json_encode($j,JSON_UNESCAPED_UNICODE),LOCK_EX);
     @chmod(sync_job_file(),0600);
-    $args=[$php,$script,(string)(int)$lector,$desde===null?'':(string)$desde];
     $log=dd().'/sync_job.log';
-    $desc=[0=>['file','/dev/null','r'],1=>['file',$log,'a'],2=>['file',$log,'a']];
-    $proc=@proc_open($args,$desc,$pipes,null,null,['bypass_shell'=>true]);
+    $nohup=is_executable('/usr/bin/nohup')?'/usr/bin/nohup':'nohup';
+    $cmd=$nohup.' '.escapeshellarg($php).' '.escapeshellarg($script).' '.escapeshellarg((string)(int)$lector).' '.escapeshellarg($desde===null?'':(string)$desde).' > '.escapeshellarg($log).' 2>&1 &';
+    $proc=@proc_open(['/bin/sh','-c',$cmd],[],$pipes,null,null,['bypass_shell'=>true]);
     if(!is_resource($proc)){
       $j['estado']='error';$j['errores']=['No se pudo iniciar la sincronización en segundo plano.'];$j['fin']=date('c');
       @file_put_contents(sync_job_file(),json_encode($j,JSON_UNESCAPED_UNICODE),LOCK_EX);
       return ['error'=>'No se pudo iniciar la sincronización en segundo plano.'];
     }
-    // No se llama proc_close: el hijo debe seguir tras terminar esta petición.
+    @proc_close($proc); // el shell solo lanza y termina; el hijo sigue en segundo plano
     // El hijo escribe su pid y el estado final; el padre no debe sobrescribirlo.
     return ['ok'=>1,'background'=>true,'estado'=>'corriendo','job'=>$j];
   }finally{

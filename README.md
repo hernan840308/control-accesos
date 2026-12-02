@@ -1,6 +1,6 @@
 # Portal de Control de Accesos, Asistencia y Videovigilancia
 
-**Soporte Tecnológico Hhernandez** · Versión actual: **3.0.4** (ver [CHANGELOG.md](CHANGELOG.md))
+**Soporte Tecnológico Hhernandez** · Versión actual: **3.0.5** (ver [CHANGELOG.md](CHANGELOG.md))
 
 Portal web de un solo archivo (`index.php`) para administrar lectores biométricos Hikvision (probado con el modelo DS-K1T321MFWX), un DVR Hilook/Hikvision, el personal, los turnos, los reportes de asistencia y las cámaras en vivo y grabadas.
 

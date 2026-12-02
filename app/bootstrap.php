@@ -16,7 +16,7 @@ header('X-Frame-Options: DENY');header('X-Content-Type-Options: nosniff');header
 header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
 }
-const VERSION='3.0.4'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
+const VERSION='3.0.5'; // versión del release: sube +0.1 en cada modificación (2.0, 2.1, 2.2…)
 const PERMISOS=['live'=>'Tiempo real (marcaciones)','rep'=>'Reportes de asistencia','cal'=>'Calendario','cam'=>'Cámaras en vivo','rec'=>'Grabaciones (reproducir)','rec_dl'=>'Grabaciones (descargar)','turnos'=>'Turnos (ver)','turnos_edit'=>'Turnos (asignar, quitar e importar)','personal'=>'Personal (personas, tarjetas, huellas y rostros)'];
 const PERM_DEF=['live','rep','cal','cam','rec','rec_dl','turnos']; // permisos de los usuarios «consulta» anteriores a la 2.7
 const IDLE=14400; // cierre de sesión por inactividad (segundos)

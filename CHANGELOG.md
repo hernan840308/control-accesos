@@ -10,6 +10,17 @@ Etiquetas: **Añadido** · **Cambiado** · **Corregido** · **Seguridad** · **E
 
 ---
 
+## [3.0.5] — Proceso de sincronización limpio
+
+### Corregido
+- El proceso de sincronización se lanza con `nohup` y el shell se reaprovecha, evitando procesos zombis de PHP-FPM.
+- Si ya hay una sincronización en curso, «Recuperar marcaciones» avisa y no confunde la recuperación manual con la sincronización automática.
+
+### Documentación
+- README: versión 3.0.5.
+
+---
+
 ## [3.0.4] — Sincronización ligera y con progreso
 
 ### Cambiado
@@ -368,6 +379,7 @@ Estas funcionalidades se desarrollaron antes de que existiera el versionado nume
 - **Turnos y acceso:** los turnos no se envían al lector, así que no restringen la puerta por horario.
 - **Video RTSP** sin cifrar (VLAN o VPN recomendadas).
 
+[3.0.5]: #305--proceso-de-sincronización-limpio
 [3.0.4]: #304--sincronización-ligera-y-con-progreso
 [3.0.3]: #303--sincronización-en-segundo-plano
 [3.0.2]: #302--sesiones-de-4-horas
